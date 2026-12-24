@@ -39,9 +39,10 @@ window-vibrancy = "0.9"
 winit = { version = "0.30", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = "0.3"
 global-hotkey = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSGraphics", "NSPasteboard", "NSResponder", "NSScreen", "NSView", "NSVisualEffectView", "NSWindow", "NSWorkspace", "NSRunningApplication"] }
+objc2-app-kit = { version = "0.3", features = ["NSAppearance", "NSApplication", "NSEvent", "NSGraphics", "NSPasteboard", "NSResponder", "NSScreen", "NSView", "NSVisualEffectView", "NSWindow", "NSWorkspace", "NSRunningApplication"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSKeyValueCoding", "NSString"] }
 plist = "1"
 tray-icon = { version = "0.29", default-features = false }

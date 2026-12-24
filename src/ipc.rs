@@ -24,6 +24,10 @@ pub fn window_socket() -> PathBuf {
     runtime_dir().join("forgebar-window.sock")
 }
 
+pub fn settings_socket() -> PathBuf {
+    runtime_dir().join("forgebar-settings.sock")
+}
+
 pub fn daemon_socket() -> PathBuf {
     runtime_dir().join("forgebar-daemon.sock")
 }

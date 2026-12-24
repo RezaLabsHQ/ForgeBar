@@ -98,9 +98,14 @@ fn main() {
         Mode::Daemon => daemon::run(),
         Mode::Quit => {
             let _ = ipc::send(&ipc::window_socket(), "close");
+            let _ = ipc::send(&ipc::settings_socket(), "close");
             let _ = ipc::send(&ipc::daemon_socket(), "quit");
         }
         Mode::Settings => {
+            // One settings window, as Mac apps have: bring an open one to the front.
+            if cfg!(target_os = "macos") && ipc::send(&ipc::settings_socket(), "show").is_ok() {
+                return;
+            }
             if let Err(e) = settings_ui::run(None) {
                 eprintln!("settings window failed: {e}");
             }

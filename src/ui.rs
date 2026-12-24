@@ -187,8 +187,8 @@ pub fn hline(painter: &Painter, left: f32, right: f32, y: f32, color: Color32) {
     painter.line_segment([Pos2::new(left, y), Pos2::new(right, y)], Stroke::new(1.0_f32, color));
 }
 
-/// IBM Plex ships inside the app, so it looks the same on every system. System fonts
-/// only fill in symbols Plex does not have.
+/// IBM Plex ships inside the app. System fonts only fill in symbols Plex does not have,
+/// except on macOS, where the system's own font comes first.
 pub fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let bundled: [(&str, &'static [u8], FontFamily); 3] = [
@@ -219,6 +219,17 @@ pub fn setup_fonts(ctx: &egui::Context) {
         fonts.font_data.insert(key.into(), Arc::new(egui::FontData::from_static(bytes)));
         fonts.families.entry(family).or_default().insert(0, key.into());
     }
+    #[cfg(target_os = "macos")]
+    for (key, file, families) in [
+        ("sf", "SFNS.ttf", &[FontFamily::Proportional, FontFamily::Name("medium".into())][..]),
+        ("sf-mono", "SFNSMono.ttf", &[FontFamily::Monospace][..]),
+    ] {
+        let Ok(bytes) = std::fs::read(std::path::Path::new("/System/Library/Fonts").join(file)) else { continue };
+        fonts.font_data.insert(key.into(), Arc::new(egui::FontData::from_owned(bytes)));
+        for family in families {
+            fonts.families.entry(family.clone()).or_default().insert(0, key.into());
+        }
+    }
     for (i, path) in fallbacks.iter().enumerate() {
         let Ok(bytes) = std::fs::read(path) else { continue };
         let key = format!("symbols{i}");
@@ -238,6 +249,10 @@ pub fn setup_fonts(ctx: &egui::Context) {
 }
 
 pub fn setup_style(ctx: &egui::Context, pal: &Palette) {
+    #[cfg(target_os = "macos")]
+    crate::platform::follow_theme(pal.dark);
+    // egui keeps a style per theme and follows the system's; stay on the one set up here.
+    ctx.set_theme(if pal.dark { egui::Theme::Dark } else { egui::Theme::Light });
     ctx.set_visuals(if pal.dark { egui::Visuals::dark() } else { egui::Visuals::light() });
     let accent = pal.accent;
     let hairline = Stroke::new(1.0_f32, pal.separator());
@@ -298,7 +313,9 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, name: &str, pal: &Palette) -> bool {
     let p = ui.painter();
     p.rect_filled(rect, 10.0, if *on { pal.accent } else { pal.fg_a(if resp.hovered() { 0.24 } else { 0.18 }) });
     let knob = Pos2::new(egui::lerp(rect.left() + 10.0..=rect.right() - 10.0, t), rect.center().y);
-    p.circle_filled(knob, 7.0, if *on { pal.on(pal.accent) } else { pal.fg });
+    // Mac switches have a white knob, whatever the theme.
+    let ink = if cfg!(target_os = "macos") { Color32::WHITE } else { if *on { pal.on(pal.accent) } else { pal.fg } };
+    p.circle_filled(knob, 7.0, ink);
     focus_ring(ui, &resp, rect, 10.0, pal);
     resp.changed()
 }
@@ -383,16 +400,17 @@ pub fn save_picture(ctx: &egui::Context, path: &std::path::Path, frame: u32, ask
     }
 }
 
-/// Window options shared by the launcher and the settings window.
-pub fn native_options(viewport: egui::ViewportBuilder) -> eframe::NativeOptions {
+/// Window options shared by the launcher and the settings window. `in_dock` is for macOS.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn native_options(viewport: egui::ViewportBuilder, in_dock: bool) -> eframe::NativeOptions {
     #[allow(unused_mut)]
     let mut options = eframe::NativeOptions { viewport, ..Default::default() };
     #[cfg(target_os = "macos")]
     {
-        // A launcher stays out of the Dock.
-        options.event_loop_builder = Some(Box::new(|builder| {
+        // A launcher stays out of the Dock. Settings are in it while open, so they can be found again.
+        options.event_loop_builder = Some(Box::new(move |builder| {
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-            builder.with_activation_policy(ActivationPolicy::Accessory);
+            builder.with_activation_policy(if in_dock { ActivationPolicy::Regular } else { ActivationPolicy::Accessory });
         }));
     }
     options
@@ -401,6 +419,20 @@ pub fn native_options(viewport: egui::ViewportBuilder) -> eframe::NativeOptions 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_and_dark_get_the_same_sizes() {
+        for theme in [crate::settings::ThemeChoice::Light, crate::settings::ThemeChoice::Dark] {
+            let ctx = egui::Context::default();
+            setup_fonts(&ctx);
+            setup_style(&ctx, &Palette::for_settings(&crate::settings::Settings { theme, ..Default::default() }, false));
+            // Whatever theme the system reports afterwards.
+            for system in [egui::Theme::Light, egui::Theme::Dark] {
+                let _ = ctx.run(egui::RawInput { system_theme: Some(system), ..Default::default() }, |_| {});
+                assert_eq!(ctx.style().text_styles[&egui::TextStyle::Body], font(theme::FONT_MD));
+            }
+        }
+    }
 
     #[test]
     fn times_read_like_people_say_them() {

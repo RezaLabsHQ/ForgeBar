@@ -5,7 +5,7 @@ use crate::apps::App;
 use crate::screens::{self, Screen};
 use eframe::egui::{Pos2, Rect, Vec2};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSEvent, NSScreen, NSView, NSVisualEffectView, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWorkspace};
+use objc2_app_kit::{NSAppearance, NSApplication, NSEvent, NSScreen, NSView, NSVisualEffectView, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWorkspace};
 use objc2_foundation::{ns_string, NSObjectNSKeyValueCoding};
 use std::path::{Path, PathBuf};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -36,6 +36,28 @@ pub fn put_blur_behind() -> bool {
 pub fn show_on_every_space() {
     for window in app().iter().flat_map(|a| a.windows()) {
         window.setCollectionBehavior(NSWindowCollectionBehavior::MoveToActiveSpace | NSWindowCollectionBehavior::FullScreenAuxiliary);
+    }
+}
+
+/// Show this process's windows again, also when hidden or in the Dock. Works from any
+/// thread. egui cannot do this: it rests while its window is not visible.
+pub fn bring_to_front() {
+    dispatch2::DispatchQueue::main().exec_async(|| {
+        let Some(app) = app() else { return };
+        app.unhide(None);
+        for window in app.windows().iter().filter(|w| w.isMiniaturized()) {
+            window.deminiaturize(None);
+        }
+        #[allow(deprecated)] // Its successor needs macOS 14.
+        app.activateIgnoringOtherApps(true);
+    });
+}
+
+/// Draw the glass, window buttons and menus light or dark, to go with the chosen theme.
+pub fn follow_theme(dark: bool) {
+    let name = if dark { ns_string!("NSAppearanceNameDarkAqua") } else { ns_string!("NSAppearanceNameAqua") };
+    if let Some(app) = app() {
+        app.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
     }
 }
 
@@ -78,7 +100,7 @@ fn menu_bar_icon() -> Result<TrayIcon, String> {
     let picture = crate::logo::menu_bar_icon(36);
     let icon = Icon::from_rgba(picture.rgba, picture.width, picture.height).map_err(|e| e.to_string())?;
     // A template: macOS colours it to match the menu bar.
-    TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("ForgeBar (Option+Space)").with_icon_templated(icon).build().map_err(|e| e.to_string())
+    TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("ForgeBar (⌥ Space)").with_icon_templated(icon).build().map_err(|e| e.to_string())
 }
 
 /// Run AppleScript with values passed as arguments, never pasted into the script.
@@ -174,7 +196,7 @@ pub fn keep_out_of_index(dir: &Path) -> bool {
     library || dir.strip_prefix(crate::store::home_dir()).is_ok_and(|p| ["Library", "Music/Music", "Music/iTunes", "Movies/TV"].iter().any(|s| p == Path::new(s)))
 }
 
-pub const PASTE_HELP: &str = "Press Cmd+V to paste. For automatic paste, allow ForgeBar under Privacy & Security > Accessibility.";
+pub const PASTE_HELP: &str = "Press ⌘V to paste. For automatic paste, allow ForgeBar under Privacy & Security > Accessibility.";
 
 /// Press Cmd+V in the app that has focus now (needs the Accessibility permission).
 pub fn simulate_paste() -> bool {

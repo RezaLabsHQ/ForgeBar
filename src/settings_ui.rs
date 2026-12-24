@@ -5,7 +5,7 @@ use crate::settings::{Corners, Density, ScreenChoice, Settings, Spot, ThemeChoic
 use crate::theme::{self, Palette};
 use crate::shelf::Shelf;
 use crate::{clipboard::Copied, items, platform, screens::{self, Screen}, secrets, store, ui, usage::Usage};
-use eframe::egui::{self, Align2, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, Key, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 
@@ -51,7 +51,7 @@ pub fn run(screenshot: Option<PathBuf>) -> Result<(), String> {
     }
     eframe::run_native(
         "forgebar-settings",
-        ui::native_options(vb),
+        ui::native_options(vb, true),
         Box::new(move |cc| Ok(Box::new(SettingsApp::new(cc, screenshot)) as Box<dyn eframe::App>)),
     )
     .map_err(|e| e.to_string())
@@ -149,6 +149,17 @@ impl SettingsApp {
             s,
         };
         app.restyle(&cc.egui_ctx);
+        #[cfg(target_os = "macos")]
+        if app.shot.is_none() {
+            let _ = crate::ipc::listen(&crate::ipc::settings_socket(), |cmd, _| {
+                if cmd == "close" {
+                    // Every change is already saved.
+                    std::process::exit(0);
+                }
+                platform::bring_to_front();
+                "ok".into()
+            });
+        }
         app
     }
 
@@ -268,7 +279,7 @@ impl SettingsApp {
                     install = ui.button("Set up Alt+Space").clicked();
                 }
                 let (r, _) = ui.allocate_exact_size(Vec2::new(88.0, 20.0), Sense::hover());
-                let alt = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
+                let alt = if cfg!(target_os = "macos") { "⌥" } else { "Alt" };
                 ui::keycaps(ui, ui.painter(), r.right_center(), &[alt.to_string(), "Space".to_string()], &pal, false);
             });
         });
@@ -739,6 +750,13 @@ impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frames += 1;
         self.poll_key_events();
+        if cfg!(target_os = "macos") {
+            for (key, what) in [(Key::W, egui::ViewportCommand::Close), (Key::M, egui::ViewportCommand::Minimized(true))] {
+                if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key)) {
+                    ctx.send_viewport_cmd(what);
+                }
+            }
+        }
         if let Some(path) = &self.shot {
             ui::save_picture(ctx, path, self.frames, &mut self.shot_requested);
         }

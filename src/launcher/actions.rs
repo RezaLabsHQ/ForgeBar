@@ -9,7 +9,8 @@ use eframe::egui::{self, Event, Key};
 use std::path::PathBuf;
 
 /// The main modifier key.
-const MAIN: &str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+const MAIN: &str = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+const SHIFT: &str = if cfg!(target_os = "macos") { "⇧" } else { "Shift" };
 
 /// A key and what is held with it.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -35,7 +36,12 @@ impl Keys {
     }
 
     pub fn labels(self) -> Vec<String> {
-        let mut labels: Vec<String> = [(self.main, MAIN), (self.shift, "Shift")].into_iter().filter(|(held, _)| *held).map(|(_, name)| name.to_string()).collect();
+        let mut held = [(self.main, MAIN), (self.shift, SHIFT)];
+        if cfg!(target_os = "macos") {
+            // Macs write ⇧⌘C.
+            held.reverse();
+        }
+        let mut labels: Vec<String> = held.into_iter().filter(|(held, _)| *held).map(|(_, name)| name.to_string()).collect();
         labels.push(match self.key {
             Key::Enter => ui_enter(),
             Key::Delete => "Del".into(),
@@ -308,6 +314,6 @@ mod tests {
         assert!(!ENTER.take(&press(Key::Enter, egui::Modifiers::ALT)) && !ENTER.take(&press(Key::Enter, egui::Modifiers::SHIFT)));
         let ctx = press(Key::Enter, egui::Modifiers::NONE);
         assert!(ENTER.take(&ctx) && !ENTER.take(&ctx));
-        assert_eq!(COPY.labels(), [MAIN, "Shift", "C"]);
+        assert_eq!(COPY.labels(), if cfg!(target_os = "macos") { ["⇧", "⌘", "C"] } else { ["Ctrl", "Shift", "C"] });
     }
 }

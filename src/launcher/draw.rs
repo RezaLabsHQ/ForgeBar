@@ -17,14 +17,14 @@ const ICON: f32 = 22.0;
 const OPENING: &str = if cfg!(windows) {
     "Press Alt+Space. This works while the helper runs; Settings > General can start it with your computer."
 } else if cfg!(target_os = "macos") {
-    "Press Option+Space. This works while the helper runs; Settings > General can start it with your Mac."
+    "Press ⌥ Space (Option and Space). This works while the helper runs; Settings > General can start it with your Mac."
 } else {
     "Press Alt+Space. On GNOME, turn this on once in Settings > General. On other Wayland desktops, bind the command forgebar --toggle to a key."
 };
 const PASTING: &str = if cfg!(windows) {
     "Enter types Ctrl+V for you in the app you were using."
 } else if cfg!(target_os = "macos") {
-    "Enter types Cmd+V for you. macOS asks once for the Accessibility permission; without it, ForgeBar copies and you paste."
+    "Return types ⌘V for you. macOS asks once for the Accessibility permission; without it, ForgeBar copies and you paste."
 } else {
     "Enter pastes with xdotool, wtype or ydotool. Without one of them, ForgeBar copies and you press Ctrl+V."
 };
@@ -326,7 +326,7 @@ impl Launcher {
             ("Open it", OPENING),
             ("Find things", "Type part of a name to find apps, tools, bookmarks, system settings and files. What you use often moves up."),
             ("Calculate", "Type a sum or a conversion, such as 20% of 80, 10 km in miles or 100 usd to eur."),
-            ("Do more", if cfg!(target_os = "macos") { "Enter does the main thing. Tab or Cmd+K shows what else you can do. Escape goes back." } else { "Enter does the main thing. Tab or Ctrl+K shows what else you can do. Escape goes back." }),
+            ("Do more", if cfg!(target_os = "macos") { "Return does the main thing. Tab or ⌘K shows what else you can do. Escape goes back." } else { "Enter does the main thing. Tab or Ctrl+K shows what else you can do. Escape goes back." }),
             ("Paste", PASTING),
             ("Clipboard", "Everything you copy is kept on this computer. Settings > Features says for how long, or turns it off."),
             ("Snippets and bookmarks", "Save text and links you use again and again. A bookmark with {query} in it asks for text first."),

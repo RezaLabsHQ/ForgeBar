@@ -17,9 +17,11 @@ impl Glass {
         #[cfg(target_os = "macos")]
         let active = {
             let _ = dark;
+            // The launcher floats, so it has round corners; the settings window is a normal one.
+            let material = if radius.is_some() { NSVisualEffectMaterial::HudWindow } else { NSVisualEffectMaterial::Sidebar };
             use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectState};
             wanted
-                && apply_vibrancy(cc, NSVisualEffectMaterial::HudWindow, Some(NSVisualEffectState::Active), radius.map(f64::from)).is_ok()
+                && apply_vibrancy(cc, material, Some(NSVisualEffectState::Active), radius.map(f64::from)).is_ok()
                 && super::put_blur_behind()
         };
         #[cfg(windows)]

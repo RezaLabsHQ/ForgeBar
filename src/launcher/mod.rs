@@ -53,7 +53,7 @@ pub fn run(picture: Option<PathBuf>) -> Result<(), String> {
         // Never take focus from the person while a check runs.
         window = window.with_active(false);
     }
-    let mut native = ui::native_options(window);
+    let mut native = ui::native_options(window, false);
     // Screens are read as late as possible: Windows reports true pixels only once the
     // window system has started.
     let screen = std::rc::Rc::new(std::cell::RefCell::new(None));
