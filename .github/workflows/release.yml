@@ -30,7 +30,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: licenses
-          path: dist/THIRD-PARTY-LICENSES.txt
+          path: dist/*LICENSE*.txt
 
   build:
     name: ${{ matrix.name }}
@@ -44,7 +44,8 @@ jobs:
           - { name: Linux x86_64, os: ubuntu-22.04, file: ForgeBar-linux-x86_64.tar.gz }
           - { name: Linux ARM64, os: ubuntu-22.04-arm, file: ForgeBar-linux-aarch64.tar.gz }
           - { name: Windows, os: windows-latest, file: ForgeBar-windows-x64-setup.exe }
-          - { name: macOS, os: macos-latest, file: ForgeBar-macos.tar.gz }
+          # Makes one app for both kinds of Mac. CI tests on Apple silicon, this on Intel.
+          - { name: macOS, os: macos-15-intel, file: ForgeBar-macos.tar.gz }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,7 +64,7 @@ jobs:
         run: |
           cargo build --release --locked
           mkdir ForgeBar
-          cp target/release/forgebar assets/logo/forgebar.png LICENSE dist/THIRD-PARTY-LICENSES.txt ForgeBar/
+          cp target/release/forgebar assets/logo/forgebar.png dist/LICENSE.txt dist/THIRD-PARTY-LICENSES.txt ForgeBar/
           tar -czf "dist/${{ matrix.file }}" --owner=0 --group=0 ForgeBar
       - name: Build and pack (macOS)
         if: runner.os == 'macOS'

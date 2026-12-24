@@ -9,7 +9,7 @@ Press Alt+Space, type a few letters, press Enter.
 
 [![Release](https://img.shields.io/github/v/release/RezaLabsHQ/ForgeBar?label=release&color=E4572B)](https://github.com/RezaLabsHQ/ForgeBar/releases/latest)
 [![CI](https://github.com/RezaLabsHQ/ForgeBar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/RezaLabsHQ/ForgeBar/actions/workflows/ci.yml)
-[![License: FSL-1.1-MIT](https://img.shields.io/badge/license-FSL--1.1--MIT-24384F)](LICENSE)
+[![License: FSL-1.1-MIT](https://img.shields.io/badge/license-FSL--1.1--MIT-24384F)](LICENSE.md)
 ![Platforms: Linux, Windows, macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-24384F)
 [![Written in Rust](https://img.shields.io/badge/written%20in-Rust-24384F?logo=rust)](https://www.rust-lang.org)
 [![Unsafe code: forbidden](https://img.shields.io/badge/unsafe%20code-forbidden-24384F)](SECURITY.md)
@@ -60,15 +60,15 @@ The builds are not signed by a paid certificate, so Windows SmartScreen may warn
 
 ## Keys
 
-| Key             | What it does                                         |
-| --------------- | ---------------------------------------------------- |
-| Enter           | Does the main thing: open, paste or copy             |
-| Shift+Enter     | Does it the other way, such as copy instead of paste |
-| Tab or Ctrl+K   | Shows everything you can do with the chosen row      |
-| Ctrl+P          | Pins or unpins a clipboard entry, snippet or bookmark |
-| Ctrl+Delete     | Deletes it, or moves a file to the trash             |
-| Ctrl+F          | Shows another kind of clipboard entry                |
-| Escape          | Goes back, then closes                               |
+| Key           | What it does                                          |
+| ------------- | ----------------------------------------------------- |
+| Enter         | Does the main thing: open, paste or copy              |
+| Shift+Enter   | Does it the other way, such as copy instead of paste  |
+| Tab or Ctrl+K | Shows everything you can do with the chosen row       |
+| Ctrl+P        | Pins or unpins a clipboard entry, snippet or bookmark |
+| Ctrl+Delete   | Deletes it, or moves a file to the trash              |
+| Ctrl+F        | Shows another kind of clipboard entry                 |
+| Escape        | Goes back, then closes                                |
 
 On macOS, use Cmd instead of Ctrl, and Cmd+D to delete.
 
@@ -118,25 +118,25 @@ Clipboard history itself is not encrypted. Turn it off in Settings > Features if
 
 ## Code map
 
-| Path                                           | Contents                                       |
-| ---------------------------------------------- | ---------------------------------------------- |
-| `src/launcher/`, `src/settings_ui.rs`          | The two windows                                |
+| Path                                            | Contents                                            |
+| ----------------------------------------------- | --------------------------------------------------- |
+| `src/launcher/`, `src/settings_ui.rs`           | The two windows                                     |
 | `src/items.rs`, `src/search.rs`, `src/usage.rs` | What can be found, matching, and what is used often |
-| `src/shelf.rs`                                 | Saved lists: clipboard, snippets, bookmarks    |
-| `src/theme.rs`, `src/ui.rs`, `src/icons.rs`    | Colors, controls and icons                     |
-| `src/screens.rs`                               | Which screen the launcher opens on, and where  |
-| `src/platform/`                                | Everything that differs between systems        |
-| `src/store.rs`, `src/secrets.rs`, `src/ipc.rs` | Files, keychain and messages between processes |
+| `src/shelf.rs`                                  | Saved lists: clipboard, snippets, bookmarks         |
+| `src/theme.rs`, `src/ui.rs`, `src/icons.rs`     | Colors, controls and icons                          |
+| `src/screens.rs`                                | Which screen the launcher opens on, and where       |
+| `src/platform/`                                 | Everything that differs between systems             |
+| `src/store.rs`, `src/secrets.rs`, `src/ipc.rs`  | Files, keychain and messages between processes      |
 
 ## License
 
-ForgeBar is [Fair Source](https://fair.io), under the [Functional Source License](LICENSE) (FSL-1.1-MIT):
+ForgeBar is [Fair Source](https://fair.io), under the [Functional Source License](LICENSE.md) (FSL-1.1-MIT):
 
 - Use it for free, at home or at work.
 - Read, change and share the code.
 - Do not sell it, or a product built on it, as a competitor to ForgeBar.
 - Each version becomes [MIT](https://opensource.org/license/mit) licensed two years after its release.
 
-This list is a summary; the [license text](LICENSE) is what counts.
+This list is a summary; the [license text](LICENSE.md) is what counts.
 
 Search uses [nucleo](https://github.com/helix-editor/nucleo) (MPL-2.0), the matcher of the Helix editor. What you use often moves up by the same rule as in [zoxide](https://github.com/ajeetdsouza/zoxide). Icons are from [Lucide](https://lucide.dev) (ISC). The typefaces are [IBM Plex](https://github.com/IBM/plex) and [Noto Emoji](https://github.com/googlefonts/noto-emoji) (SIL Open Font License). Licence texts are next to the files in `assets/`, and each package contains the licences of everything it uses.

@@ -1,8 +1,10 @@
 #!/bin/sh
-# Writes dist/THIRD-PARTY-LICENSES.txt. Needs cargo-about.
+# Writes the texts that go into every package: dist/LICENSE.txt, which is LICENSE.md without
+# heading marks, and dist/THIRD-PARTY-LICENSES.txt. Needs cargo-about.
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p dist
+sed 's/^##* //' LICENSE.md >dist/LICENSE.txt
 out=dist/THIRD-PARTY-LICENSES.txt
 "${CARGO_ABOUT:-cargo-about}" generate --locked --fail packaging/licenses.hbs >"$out"
 line=$(printf '%080d' 0 | tr 0 =)

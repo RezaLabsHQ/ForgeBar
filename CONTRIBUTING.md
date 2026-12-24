@@ -31,7 +31,7 @@ CI runs these on Linux, Windows and macOS. Anything that differs between systems
 - Never commit keys, `.env` files or your own ForgeBar data.
 - Icons come from Lucide. After changing the logo in `assets/logo/*.svg`, run `cargo test -- --ignored write_icon_files`.
 
-By sending a contribution, you agree that it is licensed under the same [terms](LICENSE) as the rest of ForgeBar.
+By sending a contribution, you agree that it is licensed under the same [terms](LICENSE.md) as the rest of ForgeBar.
 
 ## Release
 

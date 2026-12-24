@@ -27,6 +27,6 @@ cat > "$app/Info.plist" <<PLIST
 <key>NSAppleEventsUsageDescription</key><string>ForgeBar pastes text into the app you were using and runs power commands you choose.</string>
 </dict></plist>
 PLIST
-if [ -f dist/THIRD-PARTY-LICENSES.txt ]; then cp LICENSE dist/THIRD-PARTY-LICENSES.txt "$app/Resources/"; fi
+if [ -f dist/THIRD-PARTY-LICENSES.txt ]; then cp dist/LICENSE.txt dist/THIRD-PARTY-LICENSES.txt "$app/Resources/"; fi
 codesign --force --sign - dist/ForgeBar.app
 echo "dist/ForgeBar.app"

@@ -47,7 +47,7 @@ PublisherSupportUrl: $repo/issues
 PackageName: ForgeBar
 PackageUrl: $repo
 License: FSL-1.1-MIT
-LicenseUrl: $repo/blob/main/LICENSE
+LicenseUrl: $repo/blob/main/LICENSE.md
 ShortDescription: A keyboard launcher for apps, files, calculations, clipboard history, snippets and AI chat
 Moniker: forgebar
 Tags:

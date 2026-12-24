@@ -18,7 +18,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17134
 DisableProgramGroupPage=yes
 DisableDirPage=auto
-LicenseFile=..\..\LICENSE
+LicenseFile=..\..\dist\LICENSE.txt
 SetupIconFile=..\..\assets\logo\forgebar.ico
 UninstallDisplayIcon={app}\forgebar.exe
 OutputDir=..\..\dist
@@ -29,7 +29,7 @@ WizardStyle=modern
 
 [Files]
 Source: "..\..\target\release\forgebar.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
+Source: "..\..\dist\LICENSE.txt"; DestDir: "{app}"
 Source: "..\..\dist\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"
 
 [Icons]
