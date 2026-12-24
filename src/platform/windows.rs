@@ -77,6 +77,24 @@ pub fn power(what: super::Power) -> Result<(), String> {
     }
 }
 
+/// Room the system's window buttons take from the top of the settings window.
+pub const WINDOW_BUTTONS_H: f32 = 0.0;
+
+/// How long to wait before a lost focus closes the launcher.
+pub const LEAVE_DELAY: std::time::Duration = std::time::Duration::ZERO;
+
+/// Whether the system is showing a permission question.
+pub fn system_is_asking() -> bool {
+    false
+}
+
+/// Folders File Search leaves out on this system.
+pub fn keep_out_of_index(_: &Path) -> bool {
+    false
+}
+
+pub const PASTE_HELP: &str = "Press Ctrl+V to paste.";
+
 /// Press Ctrl+V in the app that has focus now.
 pub fn simulate_paste() -> bool {
     use enigo::{Direction, Enigo, Key, Keyboard, Settings};

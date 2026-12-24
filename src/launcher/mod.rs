@@ -297,6 +297,10 @@ pub struct Launcher {
     frames: u32,
     started: Instant,
     had_focus: bool,
+    /// When another window took the focus.
+    left: Option<Instant>,
+    /// The system asked something, so the focus has to be taken back afterwards.
+    interrupted: bool,
     closing: bool,
     height: f32,
     dragged: bool,
@@ -311,6 +315,10 @@ impl Launcher {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         ui::setup_fonts(&cc.egui_ctx);
         let shot = picture.is_some();
+        #[cfg(target_os = "macos")]
+        if !shot {
+            platform::show_on_every_space();
+        }
         let radius = Palette::for_settings(&settings, false).radius;
         let glass = Glass::new(cc, settings.look.glass && !shot, settings.is_dark(), Some(radius));
         let mut pal = Palette::for_settings(&settings, glass.active);
@@ -378,6 +386,8 @@ impl Launcher {
             frames: 0,
             started: Instant::now(),
             had_focus: false,
+            left: None,
+            interrupted: false,
             closing: false,
             height: start_height(&settings),
             dragged: false,
@@ -762,8 +772,25 @@ impl Launcher {
 
     fn close_when_left(&mut self, ctx: &egui::Context) {
         match ctx.input(|i| i.viewport().focused) {
-            Some(true) => self.had_focus = true,
-            Some(false) if self.had_focus && self.started.elapsed() > Duration::from_millis(300) && self.answer_slot.is_none() => self.close(ctx),
+            Some(true) => {
+                self.had_focus = true;
+                self.left = None;
+            }
+            Some(false) if self.had_focus && self.started.elapsed() > Duration::from_millis(300) && self.answer_slot.is_none() => {
+                let left = *self.left.get_or_insert_with(Instant::now);
+                // A permission question from the system is not the person leaving.
+                let asking = platform::system_is_asking();
+                self.interrupted |= asking;
+                if asking || left.elapsed() < platform::LEAVE_DELAY {
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                } else if std::mem::take(&mut self.interrupted) {
+                    self.left = None;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                } else {
+                    self.close(ctx);
+                }
+            }
             _ => {}
         }
         if self.frames == 2 {

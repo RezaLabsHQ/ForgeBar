@@ -93,6 +93,7 @@ Settings > General > Opens at sets the position (top, above center, center, or w
 | -------------------------- | --------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------- |
 | Hotkey                     | X11: built in. GNOME: one click in Settings. Other Wayland desktops: bind `forgebar --toggle` | Alt+Space         | Option+Space                       |
 | Opens on the screen in use | X11 and KDE Plasma. Other Wayland desktops: the main screen                                   | Yes               | Yes                                |
+| Menu bar icon              | No                                                                                            | No                | Open, Settings and Quit            |
 | Glass blur                 | KDE Plasma. Elsewhere the window stays nearly solid                                           | Acrylic           | Vibrancy                           |
 | Paste into apps            | Needs `xdotool`, `wtype` or `ydotool`                                                         | Built in          | Needs the Accessibility permission |
 | App icons                  | Yes                                                                                           | First letter only | Yes                                |

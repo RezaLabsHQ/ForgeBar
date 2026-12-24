@@ -7,6 +7,9 @@ use eframe::egui::{self, Color32, Pos2, Rect, Shape, Vec2};
 const FULL: &str = include_str!("../assets/logo/forgebar.svg");
 /// Fewer, heavier shapes, so it still reads at the size of a tray icon.
 const SMALL: &str = include_str!("../assets/logo/forgebar-small.svg");
+/// One colour, for the macOS menu bar.
+#[cfg(target_os = "macos")]
+const MENU: &str = include_str!("../assets/logo/forgebar-menu.svg");
 
 fn render(svg: &str, size: u32) -> Option<egui::ColorImage> {
     egui_extras::image::load_svg_bytes_with_size(svg.as_bytes(), Some(egui::load::SizeHint::Size(size, size))).ok()
@@ -78,6 +81,11 @@ fn pixels(svg: &str, size: u32) -> Vec<u8> {
 
 pub fn icon_data(size: u32) -> egui::IconData {
     egui::IconData { rgba: pixels(drawing(size), size), width: size, height: size }
+}
+
+#[cfg(target_os = "macos")]
+pub fn menu_bar_icon(size: u32) -> egui::IconData {
+    egui::IconData { rgba: pixels(MENU, size), width: size, height: size }
 }
 
 #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]

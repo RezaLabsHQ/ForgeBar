@@ -91,7 +91,14 @@ install_macos() {
     rm -rf "$dir/ForgeBar.app"
     cp -R "$tmp/ForgeBar.app" "$dir/"
     echo "Installed $("$dir/ForgeBar.app/Contents/MacOS/forgebar" --version) in $dir"
-    echo "Open ForgeBar once; after that, press Option+Space."
+    # It has no Dock icon, so show it once; this also starts the helper with the hotkey.
+    # Only for a person at a terminal, not for a script. -n: a settings window left open
+    # would otherwise count as ForgeBar already running.
+    if [ -t 1 ] && open -n "$dir/ForgeBar.app" 2>/dev/null; then
+        echo "ForgeBar is open. From now on, press Option+Space."
+    else
+        echo "Open ForgeBar once; after that, press Option+Space."
+    fi
 }
 
 uninstall() {

@@ -18,7 +18,9 @@ impl Glass {
         let active = {
             let _ = dark;
             use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectState};
-            wanted && apply_vibrancy(cc, NSVisualEffectMaterial::HudWindow, Some(NSVisualEffectState::Active), radius.map(f64::from)).is_ok()
+            wanted
+                && apply_vibrancy(cc, NSVisualEffectMaterial::HudWindow, Some(NSVisualEffectState::Active), radius.map(f64::from)).is_ok()
+                && super::put_blur_behind()
         };
         #[cfg(windows)]
         let active = {

@@ -74,18 +74,31 @@ fn run_with_hotkey(work: impl FnOnce() + Send + 'static) {
 #[cfg(any(windows, target_os = "macos"))]
 fn run_with_hotkey(work: impl FnOnce() + Send + 'static) {
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-    struct Idle;
+    #[derive(Default)]
+    struct Idle {
+        #[cfg(target_os = "macos")]
+        menu_bar: Option<crate::platform::MenuBar>,
+    }
     impl winit::application::ApplicationHandler for Idle {
-        fn resumed(&mut self, _: &ActiveEventLoop) {}
+        fn resumed(&mut self, _: &ActiveEventLoop) {
+            #[cfg(target_os = "macos")]
+            self.menu_bar.get_or_insert_with(crate::platform::MenuBar::new);
+        }
+        #[cfg(target_os = "macos")]
+        fn about_to_wait(&mut self, _: &ActiveEventLoop) {
+            if let Some(m) = &mut self.menu_bar {
+                m.check_reopened();
+            }
+        }
         fn window_event(&mut self, _: &ActiveEventLoop, _: winit::window::WindowId, _: winit::event::WindowEvent) {}
     }
     let worker = std::thread::spawn(work);
     let mut builder = EventLoop::builder();
     #[cfg(target_os = "macos")]
     {
-        // No Dock icon for the helper.
+        // No Dock icon for the helper, and never take focus: the launcher would lose it and close.
         use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-        builder.with_activation_policy(ActivationPolicy::Accessory);
+        builder.with_activation_policy(ActivationPolicy::Accessory).with_activate_ignoring_other_apps(false);
     }
     if let (Ok(events), Ok(manager)) = (builder.build(), global_hotkey::GlobalHotKeyManager::new()) {
         use global_hotkey::hotkey::{Code, HotKey, Modifiers};
@@ -100,9 +113,11 @@ fn run_with_hotkey(work: impl FnOnce() + Send + 'static) {
                     }
                 }
             });
+        } else {
+            eprintln!("ForgeBar could not register its shortcut: another program may use it.");
         }
         events.set_control_flow(ControlFlow::Wait);
-        let _ = events.run_app(&mut Idle);
+        let _ = events.run_app(&mut Idle::default());
     }
     let _ = worker.join();
 }
@@ -170,7 +185,7 @@ fn clipboard_loop(rx: mpsc::Receiver<Req>) {
                 // Give the launcher time to close so focus returns to the previous app.
                 std::thread::sleep(Duration::from_millis(180));
                 if !crate::platform::simulate_paste() {
-                    crate::platform::notify("Copied to clipboard", "Press Ctrl+V to paste. Install xdotool (or ydotool) for automatic paste.");
+                    crate::platform::notify("Copied to clipboard", crate::platform::PASTE_HELP);
                 }
             }
         }

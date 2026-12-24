@@ -39,7 +39,7 @@ fn walk(root: &Path, dir: &Path, depth: usize, hidden: bool, out: &mut Vec<Strin
         }
         if ft.is_dir() {
             let rel = path.strip_prefix(root).map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
-            if SKIP_DIRS.iter().any(|s| *s == name || *s == rel) {
+            if SKIP_DIRS.iter().any(|s| *s == name || *s == rel) || crate::platform::keep_out_of_index(&path) {
                 continue;
             }
             out.push(format!("{}/", path.to_string_lossy()));

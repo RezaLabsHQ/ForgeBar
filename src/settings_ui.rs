@@ -41,6 +41,10 @@ pub fn run(screenshot: Option<PathBuf>) -> Result<(), String> {
         .with_inner_size([SETTINGS_W, SETTINGS_H])
         .with_min_inner_size([720.0, 480.0])
         .with_transparent(screenshot.is_none())
+        // macOS only: the page reaches up behind the window buttons, like in other Mac apps.
+        .with_fullsize_content_view(true)
+        .with_titlebar_shown(false)
+        .with_title_shown(false)
         .with_icon(Arc::new(crate::logo::icon_data(64)));
     if screenshot.is_some() {
         vb = vb.with_active(false);
@@ -751,7 +755,7 @@ impl eframe::App for SettingsApp {
             .frame(egui::Frame::default().fill(pal.glass()).inner_margin(egui::Margin::same(12)))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.add_space(4.0);
+                ui.add_space(4.0 + platform::WINDOW_BUTTONS_H);
                 ui.horizontal(|ui| {
                     ui.add_space(6.0);
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());

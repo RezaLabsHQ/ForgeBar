@@ -4,10 +4,82 @@ use super::{run_ok, run_output, self_exe, spawn_detached};
 use crate::apps::App;
 use crate::screens::{self, Screen};
 use eframe::egui::{Pos2, Rect, Vec2};
-use objc2_app_kit::{NSEvent, NSScreen};
+use objc2::rc::Retained;
+use objc2_app_kit::{NSApplication, NSEvent, NSScreen, NSView, NSVisualEffectView, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWorkspace};
+use objc2_foundation::{ns_string, NSObjectNSKeyValueCoding};
 use std::path::{Path, PathBuf};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 pub fn prepare() {}
+
+fn app() -> Option<Retained<NSApplication>> {
+    objc2::MainThreadMarker::new().map(NSApplication::sharedApplication)
+}
+
+/// Vibrancy is added inside the view we draw into, and macOS shows a view's children in
+/// front of its own drawing, so the blur would cover everything. Move it next to that
+/// view, behind it. When that is not possible the blur is taken away again.
+pub fn put_blur_behind() -> bool {
+    let Some(app) = app() else { return false };
+    let is_blur = |v: &Retained<NSView>| v.downcast_ref::<NSVisualEffectView>().is_some();
+    let found = app.windows().iter().filter_map(|w| w.contentView()).find_map(|v| Some((v.subviews().iter().find(is_blur)?, v)));
+    let Some((blur, view)) = found else { return false };
+    blur.removeFromSuperview();
+    let Some(frame) = view.valueForKey(ns_string!("superview")).and_then(|v| v.downcast::<NSView>().ok()) else { return false };
+    blur.setFrame(view.frame());
+    frame.addSubview_positioned_relativeTo(&blur, NSWindowOrderingMode::Below, Some(&view));
+    true
+}
+
+/// Open the launcher on the desktop in use, also on top of an app in full screen.
+pub fn show_on_every_space() {
+    for window in app().iter().flat_map(|a| a.windows()) {
+        window.setCollectionBehavior(NSWindowCollectionBehavior::MoveToActiveSpace | NSWindowCollectionBehavior::FullScreenAuxiliary);
+    }
+}
+
+/// The helper's icon in the menu bar. It stays there as long as this value lives.
+pub struct MenuBar {
+    _icon: Option<TrayIcon>,
+    active: bool,
+}
+
+impl MenuBar {
+    /// Needs a running event loop on the main thread.
+    pub fn new() -> MenuBar {
+        let icon = menu_bar_icon().map_err(|e| eprintln!("ForgeBar has no menu bar icon: {e}")).ok();
+        // Counts as active until seen otherwise, so starting up never opens the launcher.
+        MenuBar { _icon: icon, active: true }
+    }
+
+    /// Opening ForgeBar.app while the helper runs starts nothing new: macOS only makes the
+    /// helper the active app, which never happens otherwise. Show the launcher then.
+    pub fn check_reopened(&mut self) {
+        let active = app().is_some_and(|a| a.isActive());
+        if active && !self.active {
+            start_self("--toggle");
+        }
+        self.active = active;
+    }
+}
+
+fn start_self(arg: &str) {
+    let _ = spawn_detached(&self_exe(), &[arg.to_string()]);
+}
+
+fn menu_bar_icon() -> Result<TrayIcon, String> {
+    let menu = Menu::new();
+    let line = PredefinedMenuItem::separator();
+    let [open, settings, quit] = [("--toggle", "Open ForgeBar"), ("--settings", "Settings…"), ("--quit", "Quit ForgeBar")].map(|(id, text)| MenuItem::with_id(id, text, true, None));
+    menu.append_items(&[&open, &settings, &line, &quit]).map_err(|e| e.to_string())?;
+    // Each item is named after the argument it starts ForgeBar with.
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(|e: MenuEvent| start_self(e.id().as_ref()))));
+    let picture = crate::logo::menu_bar_icon(36);
+    let icon = Icon::from_rgba(picture.rgba, picture.width, picture.height).map_err(|e| e.to_string())?;
+    // A template: macOS colours it to match the menu bar.
+    TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("ForgeBar (Option+Space)").with_icon_templated(icon).build().map_err(|e| e.to_string())
+}
 
 /// Run AppleScript with values passed as arguments, never pasted into the script.
 fn applescript(lines: &[&str], args: &[&str]) -> bool {
@@ -81,6 +153,28 @@ pub fn power(what: super::Power) -> Result<(), String> {
         Err("macOS refused. Allow ForgeBar under Privacy & Security > Automation.".into())
     }
 }
+
+/// Room the system's window buttons take from the top of the settings window.
+pub const WINDOW_BUTTONS_H: f32 = 28.0;
+
+/// How long to wait before a lost focus closes the launcher: macOS needs a moment to say
+/// which app is in front now.
+pub const LEAVE_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// Whether the system is showing a permission question.
+pub fn system_is_asking() -> bool {
+    let front = NSWorkspace::sharedWorkspace().frontmostApplication().and_then(|a| a.bundleIdentifier());
+    front.is_some_and(|id| id.to_string() == "com.apple.UserNotificationCenter")
+}
+
+/// Folders File Search leaves out: data that belongs to apps. Reading it finds nothing
+/// useful, and makes macOS ask for access to Photos, Music and other apps.
+pub fn keep_out_of_index(dir: &Path) -> bool {
+    let library = dir.extension().is_some_and(|e| ["photoslibrary", "musiclibrary", "tvlibrary"].iter().any(|l| e == *l));
+    library || dir.strip_prefix(crate::store::home_dir()).is_ok_and(|p| ["Library", "Music/Music", "Music/iTunes", "Movies/TV"].iter().any(|s| p == Path::new(s)))
+}
+
+pub const PASTE_HELP: &str = "Press Cmd+V to paste. For automatic paste, allow ForgeBar under Privacy & Security > Accessibility.";
 
 /// Press Cmd+V in the app that has focus now (needs the Accessibility permission).
 pub fn simulate_paste() -> bool {
@@ -239,4 +333,20 @@ fn bundle_app(path: &Path) -> Option<App> {
 
 pub fn launch(app: &App) -> Result<(), String> {
     spawn_detached("open", &["-a".into(), app.path.to_string_lossy().to_string()]).map_err(|e| format!("Could not start {}: {e}", app.name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_search_leaves_app_data_out() {
+        let home = crate::store::home_dir();
+        for dir in ["Library", "Music/Music", "Pictures/Photos Library.photoslibrary"] {
+            assert!(keep_out_of_index(&home.join(dir)), "{dir}");
+        }
+        for dir in ["Documents", "Documents/Library", "Pictures", "Music"] {
+            assert!(!keep_out_of_index(&home.join(dir)), "{dir}");
+        }
+    }
 }
