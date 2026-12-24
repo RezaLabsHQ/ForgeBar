@@ -1,0 +1,174 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Version and licences
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag matches Cargo.toml
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+      - name: List third-party licences
+        run: |
+          curl -fsSL https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz -o about.tgz
+          echo "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  about.tgz" | sha256sum -c
+          tar xzf about.tgz --strip-components=1 --wildcards '*/cargo-about'
+          CARGO_ABOUT=./cargo-about ./packaging/licenses.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: licenses
+          path: dist/THIRD-PARTY-LICENSES.txt
+
+  build:
+    name: ${{ matrix.name }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          # The oldest Ubuntu available, so the program also runs on older systems.
+          - { name: Linux x86_64, os: ubuntu-22.04, file: ForgeBar-linux-x86_64.tar.gz }
+          - { name: Linux ARM64, os: ubuntu-22.04-arm, file: ForgeBar-linux-aarch64.tar.gz }
+          - { name: Windows, os: windows-latest, file: ForgeBar-windows-x64-setup.exe }
+          - { name: macOS, os: macos-latest, file: ForgeBar-macos.tar.gz }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: licenses
+          path: dist
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build and pack (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release --locked
+          mkdir ForgeBar
+          cp target/release/forgebar assets/logo/forgebar.png LICENSE dist/THIRD-PARTY-LICENSES.txt ForgeBar/
+          tar -czf "dist/${{ matrix.file }}" --owner=0 --group=0 ForgeBar
+      - name: Build and pack (macOS)
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+          lipo -create -output forgebar target/{aarch64,x86_64}-apple-darwin/release/forgebar
+          ./packaging/macos/bundle.sh forgebar
+          codesign --verify --strict dist/ForgeBar.app
+          tar -czf "dist/${{ matrix.file }}" -C dist ForgeBar.app
+      - name: Build and pack (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --release --locked
+          if ($LASTEXITCODE) { exit 1 }
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$version" "/DFileVersion=$($version.Split('-')[0])" packaging\windows\forgebar.iss
+          if ($LASTEXITCODE) { exit 1 }
+
+      # Install the finished package the way people will, use it, update over it, remove it.
+      - name: Try the installer (Linux and macOS)
+        if: runner.os != 'Windows'
+        run: |
+          (cd dist && shasum -a 256 "${{ matrix.file }}" > SHA256SUMS)
+          export FORGEBAR_FROM="$PWD/dist"
+          app="$HOME/.local/bin/forgebar"
+          if [ "$RUNNER_OS" = macOS ]; then app=/Applications/ForgeBar.app/Contents/MacOS/forgebar; fi
+          sh ./install.sh
+          "$app" --version
+          "$app" --daemon & helper=$!
+          sleep 3
+          kill -0 $helper
+          sh ./install.sh
+          wait $helper
+          cat ./install.sh | sh -s -- --uninstall
+          test ! -e "$app"
+      - name: Try the installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = '${{ matrix.file }}'
+          "$((Get-FileHash dist/$file -Algorithm SHA256).Hash.ToLower())  $file" | Set-Content dist/SHA256SUMS
+          $env:FORGEBAR_FROM = "$PWD/dist"
+          $app = "$env:LOCALAPPDATA\Programs\ForgeBar\forgebar.exe"
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ForgeBar.lnk"
+          # Windows PowerShell 5, which every Windows has.
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw install.ps1 | iex"
+          if ($LASTEXITCODE -or -not (Test-Path $app) -or -not (Test-Path $link)) { throw 'not installed' }
+          (Get-Item $app).VersionInfo | Format-List ProductName, CompanyName, FileVersion
+          $helper = Start-Process $app -ArgumentList --daemon -PassThru
+          Start-Sleep 3
+          if ($helper.HasExited) { throw 'the helper stopped' }
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw install.ps1 | iex"
+          if ($LASTEXITCODE -or -not $helper.HasExited) { throw 'the update did not replace the running helper' }
+          Start-Process "$env:LOCALAPPDATA\Programs\ForgeBar\unins000.exe" -ArgumentList /VERYSILENT -Wait
+          Start-Sleep 3
+          if ((Test-Path $app) -or (Test-Path $link)) { throw 'not removed' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.file }}
+          path: dist/${{ matrix.file }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: out
+          merge-multiple: true
+      - name: Installers, winget files and checksums
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          ./packaging/winget/manifests.sh "$version" out/ForgeBar-windows-x64-setup.exe "winget/$version"
+          tar -czf out/winget-manifests.tar.gz -C winget "$version"
+          cp install.sh install.ps1 out/
+          cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      # GitHub offers attestations for public repositories only.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-path: out/*
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          kind=--latest
+          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; esac
+          notes=(--generate-notes)
+          file="docs/releases/$GITHUB_REF_NAME.md"
+          if [ -f "$file" ]; then notes=(--notes-file "$file"); fi
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --verify-tag "${notes[@]}" "$kind" --title "ForgeBar ${GITHUB_REF_NAME#v}"

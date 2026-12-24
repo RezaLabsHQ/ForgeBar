@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# The token can only read the code. No secrets are used anywhere in this file.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest, bin: forgebar }
+          - { name: Windows, os: windows-latest, bin: forgebar.exe }
+          - { name: macOS, os: macos-latest, bin: forgebar }
+    steps:
+      # Actions are pinned to exact commits, so a moved tag cannot change them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+      - name: Keychain test
+        if: runner.os != 'Linux'
+        run: cargo test --locked -- --ignored keychain
+      - name: Build
+        run: cargo build --release --locked
+      - name: Draw the real window (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq xvfb libgl1-mesa-dri libxkbcommon-x11-0
+          xvfb-run -s "-screen 0 1280x800x24" ./target/release/forgebar --screenshot shot.png
+          test -s shot.png
+      - name: Draw the real window (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ./target/release/forgebar --screenshot shot.png
+          test -s shot.png
+      - name: Start and stop the helper (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process ./target/release/forgebar.exe -ArgumentList --daemon -PassThru
+          Start-Sleep 5
+          if ($p.HasExited) { throw "the helper stopped with code $($p.ExitCode)" }
+          Start-Process ./target/release/forgebar.exe -ArgumentList --quit -Wait
+          if (-not $p.WaitForExit(5000)) { throw "the helper did not stop" }
+      - name: Make the macOS app bundle
+        if: runner.os == 'macOS'
+        run: ./packaging/macos/bundle.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forgebar-${{ matrix.name }}
+          path: |
+            target/release/${{ matrix.bin }}
+            dist/
+            shot.png
+          retention-days: 7
+
+  security:
+    name: Security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Known vulnerabilities, licences and sources
+        run: |
+          curl -fsSL https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz -o deny.tgz
+          echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  deny.tgz" | sha256sum -c
+          tar xzf deny.tgz --strip-components=1
+          ./cargo-deny --locked check
+      - name: Shell scripts
+        run: shellcheck install.sh packaging/*.sh packaging/*/*.sh
+      - name: Leaked secrets in the whole history
+        run: |
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o leaks.tgz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  leaks.tgz" | sha256sum -c
+          tar xzf leaks.tgz gitleaks
+          ./gitleaks git --redact --no-banner .
