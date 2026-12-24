@@ -1,0 +1,3 @@
+# Build the C runtime into forgebar.exe, so a fresh Windows needs no extra download.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

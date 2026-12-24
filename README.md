@@ -1,0 +1,142 @@
+<div align="center">
+
+<img src="assets/logo/forgebar.svg" width="112" alt="ForgeBar-icon">
+
+# ForgeBar
+
+A keyboard launcher for Linux, Windows and macOS, written in Rust.<br>
+Press Alt+Space, type a few letters, press Enter.
+
+[![Release](https://img.shields.io/github/v/release/RezaLabsHQ/ForgeBar?label=release&color=E4572B)](https://github.com/RezaLabsHQ/ForgeBar/releases/latest)
+[![CI](https://github.com/RezaLabsHQ/ForgeBar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/RezaLabsHQ/ForgeBar/actions/workflows/ci.yml)
+[![License: FSL-1.1-MIT](https://img.shields.io/badge/license-FSL--1.1--MIT-24384F)](LICENSE)
+![Platforms: Linux, Windows, macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-24384F)
+[![Written in Rust](https://img.shields.io/badge/written%20in-Rust-24384F?logo=rust)](https://www.rust-lang.org)
+[![Unsafe code: forbidden](https://img.shields.io/badge/unsafe%20code-forbidden-24384F)](SECURITY.md)
+
+[Install](#install) · [Keys](#keys) · [Privacy and security](#privacy-and-security) · [Contribute](#contribute) · [License](#license)
+
+</div>
+
+It opens apps, files, links and system settings, does calculations and conversions, keeps a clipboard history, stores snippets and bookmarks, finds emoji and can chat with an AI service you choose.
+
+![Typing in ForgeBar to open an app, convert a weight, find a file and look through the clipboard history](docs/images/demo.gif)
+
+| Clipboard history                                                           | Calculator                                                                   |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| ![Clipboard history with a preview on the right](docs/images/clipboard.png) | ![48 times 1.15 with the answer 55.2](docs/images/calculator.png)            |
+| **Emoji**                                                                   | **Light theme**                                                              |
+| ![Emoji in a grid](docs/images/emoji.png)                                   | ![The launcher in the light theme with colored icons](docs/images/light.png) |
+
+You choose the accent color, how clear the glass is, the corners and the spacing:
+
+![The Appearance page with a live preview](docs/images/appearance.png)
+
+## Install
+
+**Linux and macOS**
+
+```sh
+curl -fsSL https://github.com/RezaLabsHQ/ForgeBar/releases/latest/download/install.sh | sh
+```
+
+**Windows**, in PowerShell
+
+```powershell
+irm https://github.com/RezaLabsHQ/ForgeBar/releases/latest/download/install.ps1 | iex
+```
+
+Both scripts install for your user only, without root or admin rights, and stop if a download does not match its checksum. You can also get the files from the [releases page](https://github.com/RezaLabsHQ/ForgeBar/releases).
+
+Run the same command again to update. To remove ForgeBar, use Settings > Apps on Windows; elsewhere, add `-s -- --uninstall` after `sh`. If you set up the GNOME shortcut, remove it in ForgeBar's settings first. Your settings and history stay until you delete them.
+
+|         | Needs                                                                                              |
+| ------- | -------------------------------------------------------------------------------------------------- |
+| Linux   | x86_64 or ARM64, glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36), X11 or XWayland, OpenGL |
+| Windows | Windows 10 version 1803 or newer, 64-bit                                                           |
+| macOS   | macOS 11 or newer, Apple silicon or Intel                                                          |
+
+The builds are not signed by a paid certificate, so Windows SmartScreen may warn when you download the installer in a browser, and macOS blocks an app downloaded that way until you allow it under Privacy & Security.
+
+## Keys
+
+| Key             | What it does                                         |
+| --------------- | ---------------------------------------------------- |
+| Enter           | Does the main thing: open, paste or copy             |
+| Shift+Enter     | Does it the other way, such as copy instead of paste |
+| Tab or Ctrl+K   | Shows everything you can do with the chosen row      |
+| Ctrl+P          | Pins or unpins a clipboard entry, snippet or bookmark |
+| Ctrl+Delete     | Deletes it, or moves a file to the trash             |
+| Ctrl+F          | Shows another kind of clipboard entry                |
+| Escape          | Goes back, then closes                               |
+
+On macOS, use Cmd instead of Ctrl, and Cmd+D to delete.
+
+## Commands
+
+| Command               | What it does                                                      |
+| --------------------- | ----------------------------------------------------------------- |
+| `forgebar --toggle`   | Opens the launcher, or closes it if it is open                    |
+| `forgebar --settings` | Opens the settings window                                         |
+| `forgebar --daemon`   | Runs the background helper: hotkey, clipboard history, file index |
+| `forgebar --quit`     | Stops the window and the helper                                   |
+
+ForgeBar uses `curl` for currency rates and Ask AI.
+
+## Where it opens
+
+Settings > General > Opens at sets the position (top, above center, center, or where you last dragged it) and the screen: the one in use, the main one, or one you pick from a map.
+
+## What each system supports
+
+|                            | Linux                                                                                         | Windows           | macOS                              |
+| -------------------------- | --------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------- |
+| Hotkey                     | X11: built in. GNOME: one click in Settings. Other Wayland desktops: bind `forgebar --toggle` | Alt+Space         | Option+Space                       |
+| Opens on the screen in use | X11 and KDE Plasma. Other Wayland desktops: the main screen                                   | Yes               | Yes                                |
+| Glass blur                 | KDE Plasma. Elsewhere the window stays nearly solid                                           | Acrylic           | Vibrancy                           |
+| Paste into apps            | Needs `xdotool`, `wtype` or `ydotool`                                                         | Built in          | Needs the Accessibility permission |
+| App icons                  | Yes                                                                                           | First letter only | Yes                                |
+
+On KDE Plasma, KRunner owns Alt+Space. Change KRunner's shortcut in System Settings > Keyboard > Shortcuts, then bind `forgebar --toggle` there.
+
+## Privacy and security
+
+- Settings, history and caches sit in folders only your user can open.
+- The AI key goes into the system keychain (Secret Service, Credential Manager or Keychain). Without a keychain it stays in the settings file, readable only by you.
+- The AI key is only sent over HTTPS, or to a server on your own computer.
+- Passwords copied from a password manager that marks them are not saved to the clipboard history.
+- ForgeBar goes online for currency rates and for AI questions you ask. There is no telemetry.
+- The code contains no `unsafe` blocks; the compiler enforces this.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+Clipboard history itself is not encrypted. Turn it off in Settings > Features if you prefer.
+
+## Contribute
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and propose a change.
+
+## Code map
+
+| Path                                           | Contents                                       |
+| ---------------------------------------------- | ---------------------------------------------- |
+| `src/launcher/`, `src/settings_ui.rs`          | The two windows                                |
+| `src/items.rs`, `src/search.rs`, `src/usage.rs` | What can be found, matching, and what is used often |
+| `src/shelf.rs`                                 | Saved lists: clipboard, snippets, bookmarks    |
+| `src/theme.rs`, `src/ui.rs`, `src/icons.rs`    | Colors, controls and icons                     |
+| `src/screens.rs`                               | Which screen the launcher opens on, and where  |
+| `src/platform/`                                | Everything that differs between systems        |
+| `src/store.rs`, `src/secrets.rs`, `src/ipc.rs` | Files, keychain and messages between processes |
+
+## License
+
+ForgeBar is [Fair Source](https://fair.io), under the [Functional Source License](LICENSE) (FSL-1.1-MIT):
+
+- Use it for free, at home or at work.
+- Read, change and share the code.
+- Do not sell it, or a product built on it, as a competitor to ForgeBar.
+- Each version becomes [MIT](https://opensource.org/license/mit) licensed two years after its release.
+
+This list is a summary; the [license text](LICENSE) is what counts.
+
+Search uses [nucleo](https://github.com/helix-editor/nucleo) (MPL-2.0), the matcher of the Helix editor. What you use often moves up by the same rule as in [zoxide](https://github.com/ajeetdsouza/zoxide). Icons are from [Lucide](https://lucide.dev) (ISC). The typefaces are [IBM Plex](https://github.com/IBM/plex) and [Noto Emoji](https://github.com/googlefonts/noto-emoji) (SIL Open Font License). Licence texts are next to the files in `assets/`, and each package contains the licences of everything it uses.
