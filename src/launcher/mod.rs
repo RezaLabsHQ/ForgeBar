@@ -857,12 +857,18 @@ impl Launcher {
                 }
             }
         }
+        self.handle_shortcuts(ctx, actions, 0);
+    }
+
+    /// Start the action whose keys were pressed, if they hold at least `held` modifiers.
+    fn handle_shortcuts(&mut self, ctx: &egui::Context, actions: &[Action], held: u8) -> bool {
+        let empty = self.view().typed().is_empty();
         // Longer combinations first, so Ctrl+Shift+C is never taken for Ctrl+C.
-        let mut by_length: Vec<&Action> = actions.iter().filter(|a| a.keys.is_some()).collect();
-        by_length.sort_by_key(|a| std::cmp::Reverse(a.keys.map_or(0, |k| k.modifiers())));
-        if let Some(action) = by_length.into_iter().find(|a| a.keys.is_some_and(|k| k.take(ctx))) {
-            self.start(ctx, action.clone());
-        }
+        let mut by_length: Vec<_> = actions.iter().filter_map(|a| Some((a.keys?, a))).filter(|(k, _)| k.modifiers() >= held).collect();
+        by_length.sort_by_key(|(k, _)| std::cmp::Reverse(k.modifiers()));
+        let Some((_, action)) = by_length.into_iter().find(|(k, _)| k.take(ctx) || (empty && k.take_as_delete(ctx))) else { return false };
+        self.start(ctx, action.clone());
+        true
     }
 
     fn toggle_menu(&mut self, actions: &[Action]) {
@@ -870,6 +876,10 @@ impl Launcher {
     }
 
     fn handle_menu_keys(&mut self, ctx: &egui::Context, actions: &[Action]) {
+        // The menu shows the shortcuts, so they work in it too. Plain Enter picks a line.
+        if self.handle_shortcuts(ctx, actions, 1) {
+            return;
+        }
         let plain = |key| actions::Keys::plain(key).take(ctx);
         let typed = take_text(ctx);
         if !typed.is_empty() {

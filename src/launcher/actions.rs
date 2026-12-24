@@ -50,11 +50,21 @@ impl Keys {
         labels
     }
 
+    /// On a Mac, Cmd+Backspace deletes as well. Only while the search field is empty: with
+    /// text in it, those keys empty the field, and holding them on must not go on to delete.
+    pub fn take_as_delete(self, ctx: &egui::Context) -> bool {
+        let held_on = ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Key { key: Key::Backspace, repeat: true, .. })));
+        cfg!(target_os = "macos") && !held_on && self.main && self.key == DELETE.key && Keys { key: Key::Backspace, ..self }.take(ctx)
+    }
+
     /// Take one press of exactly these keys out of this frame.
     pub fn take(self, ctx: &egui::Context) -> bool {
         ctx.input_mut(|input| {
+            let held = input.modifiers;
             let press = input.events.iter().position(|e| {
-                matches!(e, Event::Key { key, pressed: true, modifiers: m, .. }
+                // Any press of C with the main key arrives as "copy", also with Shift held.
+                let copy = matches!(e, Event::Copy) && self.key == Key::C && self.main && held.command && held.shift == self.shift && !held.alt;
+                copy || matches!(e, Event::Key { key, pressed: true, modifiers: m, .. }
                     if *key == self.key && !m.alt && m.shift == self.shift && m.command == self.main && (self.main || !m.ctrl))
             });
             press.map(|i| input.events.remove(i)).is_some()
@@ -312,6 +322,20 @@ mod tests {
         assert!(COPY.take(&press(Key::C, main | egui::Modifiers::SHIFT)));
         assert!(!COPY.take(&press(Key::C, main)));
         assert!(!ENTER.take(&press(Key::Enter, egui::Modifiers::ALT)) && !ENTER.take(&press(Key::Enter, egui::Modifiers::SHIFT)));
+        // This is how the real thing arrives, and plain copying stays with the text field.
+        for (modifiers, taken) in [(main | egui::Modifiers::SHIFT, true), (main, false)] {
+            let ctx = egui::Context::default();
+            ctx.input_mut(|i| {
+                i.modifiers = modifiers;
+                i.events.push(Event::Copy);
+            });
+            assert_eq!(COPY.take(&ctx), taken);
+        }
+        assert_eq!(DELETE.take_as_delete(&press(Key::Backspace, main)), cfg!(target_os = "macos"));
+        let held_on = egui::Context::default();
+        held_on.input_mut(|i| i.events.push(Event::Key { key: Key::Backspace, physical_key: None, pressed: true, repeat: true, modifiers: main }));
+        assert!(!DELETE.take_as_delete(&held_on));
+        assert!(!PIN.take_as_delete(&press(Key::Backspace, main)));
         let ctx = press(Key::Enter, egui::Modifiers::NONE);
         assert!(ENTER.take(&ctx) && !ENTER.take(&ctx));
         assert_eq!(COPY.labels(), if cfg!(target_os = "macos") { ["⇧", "⌘", "C"] } else { ["Ctrl", "Shift", "C"] });
