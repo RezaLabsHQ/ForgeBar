@@ -1,0 +1,44 @@
+# Build output
+/target/
+/dist/
+/out/
+**/*.rs.bk
+*.pdb
+
+# Secrets and local environment: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+id_rsa*
+id_ed25519*
+credentials*.json
+secrets*.json
+
+# ForgeBar user data, in case someone runs it with a local data folder
+settings.json
+clipboard.json
+snippets.json
+bookmarks.json
+usage.json
+ai_chat.json
+ai_request.json
+*.lock
+!Cargo.lock
+
+# Local notes and screenshots
+/shots/
+
+# Editors, tools and operating systems
+.vscode/
+.idea/
+.claude/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

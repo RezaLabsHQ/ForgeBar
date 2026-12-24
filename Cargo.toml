@@ -1,0 +1,56 @@
+[package]
+name = "forgebar"
+version = "1.0.0"
+edition = "2021"
+authors = ["RezaLabsHQ"]
+description = "A keyboard launcher for Linux, Windows and macOS"
+license = "FSL-1.1-MIT"
+repository = "https://github.com/RezaLabsHQ/ForgeBar"
+publish = false
+
+[[bin]]
+name = "forgebar"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+egui_extras = { version = "0.31", default-features = false, features = ["file", "image", "svg"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+arboard = { version = "3.4", default-features = false }
+emojis = "0.6"
+keyring = "4.2"
+jiff = "1"
+nucleo-matcher = "0.3"
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+x11rb = { version = "0.13", features = ["randr", "resource_manager"] }
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+global-hotkey = "0.6"
+clipboard-win = "5.4"
+display-info = "0.5"
+enigo = "0.6"
+opener = "0.9"
+uds_windows = "1.2"
+window-vibrancy = "0.9"
+winit = { version = "0.30", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+global-hotkey = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSEvent", "NSPasteboard", "NSScreen"] }
+plist = "1"
+window-vibrancy = "0.9"
+winit = { version = "0.30", default-features = false }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+overflow-checks = true
