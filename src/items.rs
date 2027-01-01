@@ -3,7 +3,8 @@
 use crate::search::Searchable;
 use crate::settings::Settings;
 use crate::shelf::Shelf;
-use crate::{apps, bookmarks::Bookmark, files, platform};
+use crate::zones::{Place, PLACES};
+use crate::{apps, bookmarks::Bookmark, daemon, files, platform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -68,6 +69,8 @@ pub enum Kind {
     Tool(Tool),
     /// Its place in the app list.
     App(usize),
+    /// Somewhere to put the window in front.
+    Place(&'static Place),
     /// A page of the system's settings.
     Panel(&'static str),
     Bookmark(u64),
@@ -81,6 +84,8 @@ pub enum Icon {
     /// An icon file (png/svg) from the system theme.
     File(String),
     Emoji(&'static str),
+    /// A small screen with this place marked.
+    Place(&'static str),
     Folder,
     Document,
 }
@@ -144,6 +149,21 @@ fn app(place: usize, app: &apps::App) -> Item {
     }
 }
 
+/// Where the window in front can go, on desktops that let us move it.
+fn places() -> impl Iterator<Item = Item> {
+    let works = platform::arranging().any();
+    PLACES.iter().filter(move |_| works).map(|p| Item {
+        key: p.item(),
+        name: p.name.into(),
+        detail: String::new(),
+        label: "Window",
+        kind: Kind::Place(p),
+        icon: Icon::Place(p.id),
+        alias: String::new(),
+        words: owned(p.words).into_iter().chain(["window".into()]).collect(),
+    })
+}
+
 fn panels() -> impl Iterator<Item = Item> {
     platform::settings_panels().into_iter().map(|(name, id, icon, words)| Item {
         key: format!("panel:{id}"),
@@ -169,7 +189,7 @@ pub fn all(settings: &Settings, found: &[apps::App], bookmarks: &Shelf<Bookmark>
         alias: String::new(),
         words: Vec::new(),
     });
-    tools(settings).chain(bookmarks).chain(found.iter().enumerate().map(|(i, a)| app(i, a))).chain(panels()).collect()
+    tools(settings).chain(bookmarks).chain(found.iter().enumerate().map(|(i, a)| app(i, a))).chain(places()).chain(panels()).collect()
 }
 
 /// Everything there is, for a process that has nothing loaded yet. Takes tens of milliseconds.
@@ -184,6 +204,7 @@ pub fn fallback_name(key: &str) -> String {
         "file" => std::path::Path::new(rest).file_name().map_or_else(|| rest.into(), |n| n.to_string_lossy().into()),
         "tool" => TOOLS.iter().find(|t| t.id == rest).map_or_else(|| rest.into(), |t| t.name.into()),
         "bookmark" => "A bookmark that is gone".into(),
+        "window" => Place::find(rest).map_or_else(|| rest.into(), |p| p.name.into()),
         _ => rest.trim_end_matches(".desktop").into(),
     }
 }
@@ -195,6 +216,8 @@ pub fn open_directly(item: &Item, found: &[apps::App], bookmarks: &Shelf<Bookmar
         Kind::Tool(Tool::Settings) => Some(platform::spawn_detached(&platform::self_exe(), &["--settings".to_string()]).map_err(|e| e.to_string())),
         Kind::Tool(_) => None,
         Kind::App(place) => Some(found.get(*place).map_or(Err("This app is gone".into()), apps::launch)),
+        // The helper does it once this process is out of the way.
+        Kind::Place(place) => Some(daemon::arrange(place)),
         Kind::Panel(id) => Some(platform::open_settings_panel(id)),
         Kind::Bookmark(id) => match bookmarks.get(*id) {
             Some(b) if b.content.asks() => None,

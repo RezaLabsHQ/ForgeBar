@@ -1,7 +1,9 @@
 //! The settings window.
 
 mod shortcuts;
+mod windows;
 
+use crate::arrange::Support;
 use crate::platform::glass::Glass;
 use crate::settings::{Corners, Density, ScreenChoice, Settings, Spot, ThemeChoice};
 use crate::theme::{self, Palette};
@@ -17,6 +19,7 @@ pub const SETTINGS_H: f32 = 600.0;
 enum Tab {
     General,
     Shortcuts,
+    Windows,
     Appearance,
     Features,
     Ai,
@@ -24,9 +27,10 @@ enum Tab {
     About,
 }
 
-const TABS: [(Tab, &str, &str); 7] = [
+const TABS: [(Tab, &str, &str); 8] = [
     (Tab::General, "sliders-horizontal", "General"),
     (Tab::Shortcuts, "keyboard", "Shortcuts"),
+    (Tab::Windows, "layout-grid", "Windows"),
     (Tab::Appearance, "palette", "Appearance"),
     (Tab::Features, "blocks", "Features"),
     (Tab::Ai, "message-square", "AI"),
@@ -106,6 +110,8 @@ struct SettingsApp {
     glass: Glass,
     s: Settings,
     screens: Vec<Screen>,
+    /// What this desktop lets us do with windows.
+    support: Support,
     had_focus: bool,
     tab: Tab,
     status: String,
@@ -137,6 +143,7 @@ impl SettingsApp {
             pal: Palette::for_settings(&s, glass.active),
             glass,
             screens: platform::screens(),
+            support: platform::arranging(),
             had_focus: false,
             tab,
             status: String::new(),
@@ -301,13 +308,6 @@ impl SettingsApp {
     /// Where the launcher opens: which screen, and where on it.
     fn placement(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal;
-        // Screens may have been plugged in while another window had focus.
-        let focus = ui.input(|i| i.viewport().focused).unwrap_or(false);
-        if focus && !self.had_focus {
-            self.screens = platform::screens();
-        }
-        self.had_focus = focus;
-
         let (mut choice, mut spot) = (self.s.screen.clone(), self.s.spot);
         let missing = match &choice {
             ScreenChoice::Named(id) => !self.screens.iter().any(|s| s.id == *id),
@@ -735,6 +735,13 @@ impl eframe::App for SettingsApp {
         self.frames += 1;
         self.poll_key_events();
         self.poll_keys(ctx);
+        // Screens may have been plugged in, or something allowed, while another window had focus.
+        let focus = ctx.input(|i| i.viewport().focused).unwrap_or(false);
+        if focus && !self.had_focus {
+            self.screens = platform::screens();
+            self.support = platform::arranging();
+        }
+        self.had_focus = focus;
         while let Ok(item) = self.wanted.try_recv() {
             self.tab = Tab::Shortcuts;
             self.record(&item);
@@ -814,6 +821,7 @@ impl eframe::App for SettingsApp {
                     match self.tab {
                         Tab::General => self.general(ui),
                         Tab::Shortcuts => self.shortcuts(ui),
+                        Tab::Windows => self.windows(ui),
                         Tab::Appearance => self.appearance(ui),
                         Tab::Features => self.features(ui),
                         Tab::Ai => self.ai(ui),

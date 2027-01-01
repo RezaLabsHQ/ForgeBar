@@ -92,16 +92,23 @@ fn with_names(shortcuts: &Shortcuts) -> Vec<Wanted> {
     shortcuts.iter().map(|(item, combo)| Wanted { item: item.into(), name: name(item), combo }).collect()
 }
 
-/// Does what the keys stand for, once per press: held keys repeat.
-#[derive(Default)]
+/// Does what the keys stand for.
+type Start = Box<dyn Fn(&str) + Send + Sync>;
+
+/// Passes presses on, once for each: held keys repeat.
 pub struct Presses {
     last: Mutex<Option<(String, Instant)>>,
+    start: Start,
 }
 
 impl Presses {
-    pub fn hit(&self, item: &str) {
+    fn new(start: impl Fn(&str) + Send + Sync + 'static) -> Presses {
+        Presses { last: Mutex::default(), start: Box::new(start) }
+    }
+
+    fn hit(&self, item: &str) {
         if self.is_new(item, Instant::now()) {
-            start(item);
+            (self.start)(item);
         }
     }
 
@@ -113,16 +120,18 @@ impl Presses {
     }
 }
 
-fn start(item: &str) {
+/// Open ForgeBar or an item in a process of its own.
+pub fn open(item: &str) {
     let args = if item == OPEN { vec!["--toggle".to_string()] } else { vec!["--run".to_string(), item.to_string()] };
     let _ = platform::spawn_detached(&platform::self_exe(), &args);
 }
 
-/// Listen for keys on a thread of its own, and do `work` on this one.
+/// Listen for keys on a thread of its own, and do `work` on this one. Each press goes to
+/// `start` with its item.
 #[cfg(not(any(windows, target_os = "macos")))]
-pub fn run_with_keys(orders: mpsc::Receiver<Order>, work: impl FnOnce() + Send + 'static) {
+pub fn run_with_keys(orders: mpsc::Receiver<Order>, start: impl Fn(&str) + Send + Sync + 'static, work: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
-        let presses = Presses::default();
+        let presses = Presses::new(start);
         platform::listen_for_keys(orders, Arc::new(move |item: &str| presses.hit(item)));
     });
     work();
@@ -131,7 +140,7 @@ pub fn run_with_keys(orders: mpsc::Receiver<Order>, work: impl FnOnce() + Send +
 /// Windows and macOS deliver keys to an event loop on the main thread, so `work` gets its
 /// own thread there.
 #[cfg(any(windows, target_os = "macos"))]
-pub fn run_with_keys(orders: mpsc::Receiver<Order>, work: impl FnOnce() + Send + 'static) {
+pub fn run_with_keys(orders: mpsc::Receiver<Order>, start: impl Fn(&str) + Send + Sync + 'static, work: impl FnOnce() + Send + 'static) {
     use winit::event_loop::{ControlFlow, EventLoop};
     let worker = std::thread::spawn(work);
     let mut builder = EventLoop::<Order>::with_user_event();
@@ -152,7 +161,8 @@ pub fn run_with_keys(orders: mpsc::Receiver<Order>, work: impl FnOnce() + Send +
         });
         let registered = Arc::new(Mutex::new(Vec::new()));
         let theirs = registered.clone();
-        std::thread::spawn(move || listen(&theirs));
+        let presses = Presses::new(start);
+        std::thread::spawn(move || listen(&theirs, &presses));
         events.set_control_flow(ControlFlow::Wait);
         let _ = events.run_app(&mut Helper {
             manager,
@@ -169,9 +179,8 @@ pub fn run_with_keys(orders: mpsc::Receiver<Order>, work: impl FnOnce() + Send +
 type Registered = Arc<Mutex<Vec<(global_hotkey::hotkey::HotKey, String)>>>;
 
 #[cfg(any(windows, target_os = "macos"))]
-fn listen(registered: &Registered) {
+fn listen(registered: &Registered, presses: &Presses) {
     use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
-    let presses = Presses::default();
     while let Ok(event) = GlobalHotKeyEvent::receiver().recv() {
         let item = registered.lock().ok().and_then(|all| all.iter().find(|(key, _)| key.id() == event.id).map(|(_, item)| item.clone()));
         if let Some(item) = item.filter(|_| event.state == HotKeyState::Pressed) {
@@ -240,7 +249,7 @@ mod tests {
 
     #[test]
     fn a_held_key_counts_once() {
-        let p = Presses::default();
+        let p = Presses::new(|_| {});
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         assert!(p.is_new("a", at(0)));

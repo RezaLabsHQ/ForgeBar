@@ -15,10 +15,13 @@
 
 mod ai;
 mod apps;
+mod arrange;
 mod calc;
 mod bookmarks;
 mod clipboard;
 mod daemon;
+mod drags;
+mod dropbar;
 mod emoji;
 mod files;
 mod hotkey;
@@ -40,6 +43,7 @@ mod store;
 mod theme;
 mod ui;
 mod usage;
+mod zones;
 
 use std::path::PathBuf;
 
@@ -54,6 +58,8 @@ enum Mode {
     Daemon,
     Settings,
     Screenshot(PathBuf),
+    /// Draws the places for the helper, which starts this itself.
+    DropBar,
     Quit,
 }
 
@@ -61,6 +67,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut mode = Mode::Toggle;
     let mut screenshot_settings = false;
+    let mut screenshot_bar = false;
     let mut shortcut_for: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
@@ -70,6 +77,8 @@ fn main() {
             "--toggle" | "--show" => mode = Mode::Toggle,
             "--quit" => mode = Mode::Quit,
             "--screenshot-settings" => screenshot_settings = true,
+            "--screenshot-drop-bar" => screenshot_bar = true,
+            "--drop-bar" => mode = Mode::DropBar,
             "--screenshot" => {
                 mode = Mode::Screenshot(PathBuf::from(value(&args, i, "a file name")));
                 i += 1;
@@ -107,6 +116,7 @@ fn main() {
 
     match mode {
         Mode::Daemon => daemon::run(),
+        Mode::DropBar => dropbar::run(),
         Mode::Quit => {
             let _ = ipc::send(&ipc::window_socket(), "close");
             let _ = ipc::send(&ipc::settings_socket(), "close");
@@ -125,6 +135,8 @@ fn main() {
         Mode::Screenshot(path) => {
             let result = if screenshot_settings {
                 settings_ui::run(Some(path), shortcut_for)
+            } else if screenshot_bar {
+                dropbar::picture(path)
             } else {
                 launcher::run(launcher::Start::Picture(path))
             };

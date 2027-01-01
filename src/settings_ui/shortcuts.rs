@@ -5,12 +5,13 @@ use crate::daemon::{self, Keys};
 use crate::hotkey::{Combo, Report, Shortcuts, OPEN};
 use crate::items::{self, Icon, Item};
 use crate::theme::{self, Palette};
+use crate::zones::ITEM;
 use crate::{apps, platform, search, settings::Settings, ui};
 use eframe::egui::{self, Align2, Key, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const FIELD: Vec2 = Vec2::new(190.0, 28.0);
+pub const FIELD: Vec2 = Vec2::new(190.0, 28.0);
 const ROW_H: f32 = 52.0;
 /// How many things the search offers.
 const OFFERS: usize = 6;
@@ -74,6 +75,20 @@ impl KeyState {
             let _ = requests.send(Keys::Check);
         }
         KeyState { items: Vec::new(), icons: apps::IconFinder::new(), typed: String::new(), recording: None, trouble: "", report: Report::default(), undo: None, requests, news }
+    }
+
+    /// Whether the keys of `item` are being recorded now.
+    pub fn is_recording(&self, item: &str) -> bool {
+        self.recording.as_ref().is_some_and(|r| r.item == item)
+    }
+
+    /// The loaded icons, for drawing while the rest of this is in use.
+    pub fn take_icons(&mut self) -> apps::IconFinder {
+        std::mem::replace(&mut self.icons, apps::IconFinder::new())
+    }
+
+    pub fn give_icons(&mut self, icons: apps::IconFinder) {
+        self.icons = icons;
     }
 
     fn name(&self, item: &str) -> String {
@@ -156,8 +171,8 @@ impl SettingsApp {
             Ask::Use(combo) => {
                 let before = self.s.shortcuts.clone();
                 let text = match self.s.shortcuts.set(item, combo) {
-                    Some(owner) => format!("{} now opens {}. {} goes without a shortcut.", combo.text(), self.keys.name(item), self.keys.name(&owner)),
-                    None => format!("{} now opens {}", combo.text(), self.keys.name(item)),
+                    Some(owner) => format!("{} is on {} now. {} goes without a shortcut.", self.keys.name(item), combo.text(), self.keys.name(&owner)),
+                    None => format!("{} is on {} now", self.keys.name(item), combo.text()),
                 };
                 self.use_shortcuts(before, text);
             }
@@ -185,7 +200,7 @@ impl SettingsApp {
     pub(super) fn key_field(&self, ui: &mut egui::Ui, item: &str) -> Option<Ask> {
         let pal = &self.pal;
         let combo = self.s.shortcuts.get(item);
-        let recording = self.keys.recording.as_ref().is_some_and(|r| r.item == item);
+        let recording = self.keys.is_recording(item);
         let (r, resp) = ui.allocate_exact_size(FIELD, Sense::click());
         let name = self.keys.name(item);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, combo.map_or(format!("Choose keys for {name}"), |c| format!("Keys for {name}: {}", c.text()))));
@@ -213,7 +228,7 @@ impl SettingsApp {
 
     /// What to say under the name of `item`: a problem with its keys, or nothing.
     pub(super) fn key_trouble(&self, item: &str) -> Option<&str> {
-        if self.keys.recording.as_ref().is_some_and(|r| r.item == item) {
+        if self.keys.is_recording(item) {
             return Some(if self.keys.trouble.is_empty() { "Esc stops, Backspace removes the shortcut" } else { self.keys.trouble });
         }
         self.s.shortcuts.get(item)?;
@@ -252,16 +267,16 @@ impl SettingsApp {
         });
 
         let mut typed = std::mem::take(&mut self.keys.typed);
-        let mut icons = std::mem::replace(&mut self.keys.icons, apps::IconFinder::new());
+        let mut icons = self.keys.take_icons();
         // Recording for something new shows it in the list before it has keys.
         let fresh = self.keys.recording.as_ref().map(|r| r.item.as_str()).filter(|i| self.s.shortcuts.get(i).is_none());
-        let listed: Vec<String> = fresh.into_iter().chain(self.s.shortcuts.iter().map(|(item, _)| item)).filter(|i| *i != OPEN && !i.starts_with("window:")).map(String::from).collect();
+        let listed: Vec<String> = fresh.into_iter().chain(self.s.shortcuts.iter().map(|(item, _)| item)).filter(|i| *i != OPEN && !i.starts_with(ITEM)).map(String::from).collect();
         self.group(ui, "Apps and everything else", |ui| {
             ui.add_space(12.0);
             let hint = "Find an app, bookmark, tool or system setting";
             ui.add(ui::field(&mut typed).hint_text(hint).desired_width(f32::INFINITY));
             ui.add_space(8.0);
-            let offers: Vec<&Item> = search::find(&typed, &self.keys.items, |_| 0.0).into_iter().filter(|i| !listed.contains(&i.key)).take(OFFERS).collect();
+            let offers: Vec<&Item> = search::find(&typed, &self.keys.items, |_| 0.0).into_iter().filter(|i| !listed.contains(&i.key) && !i.key.starts_with(ITEM)).take(OFFERS).collect();
             if !typed.trim().is_empty() {
                 for item in &offers {
                     if item_row(ui, &item.icon, &item.name, item.label, false, &self.pal, &mut icons, |ui| ui.button("Choose keys").clicked()) {
@@ -269,7 +284,7 @@ impl SettingsApp {
                     }
                 }
                 if offers.is_empty() {
-                    self.note(ui, "Nothing new with that name. For a file, find it in ForgeBar, press Tab and pick \"Set a shortcut\".");
+                    self.note(ui, "Nothing new with that name. Keys for windows are on the Windows page. For a file, find it in ForgeBar, press Tab and pick \"Set a shortcut\".");
                     ui.add_space(8.0);
                 }
             } else if listed.is_empty() {
@@ -294,7 +309,7 @@ impl SettingsApp {
             }
         });
         self.keys.typed = typed;
-        self.keys.icons = icons;
+        self.keys.give_icons(icons);
         self.key_setup(ui);
         if let Some((item, ask)) = asked {
             if matches!(ask, Ask::Record) {
@@ -316,7 +331,7 @@ fn fallback_icon(key: &str) -> Icon {
 
 /// Icon, name and a small line under it, with controls at the right edge.
 #[allow(clippy::too_many_arguments)]
-fn item_row<R>(ui: &mut egui::Ui, icon: &Icon, name: &str, detail: &str, bad: bool, pal: &Palette, icons: &mut apps::IconFinder, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub fn item_row<R>(ui: &mut egui::Ui, icon: &Icon, name: &str, detail: &str, bad: bool, pal: &Palette, icons: &mut apps::IconFinder, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let top = ui.cursor().top();
     let room = ui.available_width() - FIELD.x - 150.0;
     let color = if bad { pal.red } else { pal.text3() };

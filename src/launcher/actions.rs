@@ -265,6 +265,7 @@ impl super::Launcher {
                     _ => {}
                 }
             }
+            Kind::Place(_) => open.name = "Move the window".into(),
             Kind::Tool(_) | Kind::Panel(_) => {}
             Kind::App(place) => {
                 if let Some(app) = self.apps.get(*place) {

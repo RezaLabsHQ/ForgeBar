@@ -10,7 +10,7 @@ use std::time::Duration;
 /// Called with the item whose keys were pressed.
 type Pressed = Arc<dyn Fn(&str) + Send + Sync>;
 
-fn desktop_is(name: &str) -> bool {
+pub fn desktop_is(name: &str) -> bool {
     std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_lowercase().contains(name))
 }
 

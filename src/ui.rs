@@ -2,7 +2,8 @@
 
 use crate::items::Icon;
 use crate::theme::{self, Palette};
-use eframe::egui::{self, text::LayoutJob, Align2, Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use crate::zones::{Goal, Place};
+use eframe::egui::{self, text::LayoutJob, Align2, Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 use std::sync::Arc;
 
 pub fn font(size: f32) -> FontId {
@@ -142,6 +143,24 @@ pub fn tile(painter: &Painter, rect: Rect, name: &str, color: &str, pal: &Palett
     crate::icons::paint(painter, rect.center(), (rect.width() * 0.7).round(), name, ink);
 }
 
+/// A small screen with a place marked on it.
+fn place_icon(painter: &Painter, rect: Rect, id: &str, pal: &Palette) {
+    let Some(place) = Place::find(id) else { return };
+    let Some(part) = place.part(false) else {
+        let name = match place.goal {
+            Goal::NextScreen => "monitor",
+            Goal::Back => "rotate-cw",
+            _ => "crosshair",
+        };
+        return tile(painter, rect, name, "blue", pal);
+    };
+    let ink = if pal.colored_icons { pal.blue } else { pal.text2() };
+    painter.rect_filled(rect, rect.width() * 0.25, if pal.colored_icons { ink.gamma_multiply(0.16) } else { pal.fg_a(0.07) });
+    let screen = Rect::from_center_size(rect.center(), (rect.size() * Vec2::new(0.68, 0.52)).round());
+    painter.rect_stroke(screen, 2.0, Stroke::new(1.0_f32, ink.gamma_multiply(0.7)), StrokeKind::Outside);
+    painter.rect_filled(crate::zones::frame(part, screen, 0.0), 1.0, ink);
+}
+
 /// Draw an emoji to fit `size`. Joined ones, such as a family, show their parts side by side.
 pub fn emoji(painter: &Painter, center: Pos2, size: f32, symbol: &str, color: Color32) {
     let shown = visible_emoji(symbol);
@@ -167,6 +186,7 @@ pub fn icon(ui: &Ui, painter: &Painter, rect: Rect, icon: &Icon, pal: &Palette, 
         Icon::Emoji(e) => {
             emoji(painter, rect.center(), rect.height() * 0.85, e, pal.text());
         }
+        Icon::Place(id) => place_icon(painter, rect, id, pal),
         Icon::Folder => tile(painter, rect, "folder", "blue", pal),
         Icon::Document => tile(painter, rect, "file", "gray", pal),
         Icon::File(name) => {

@@ -187,6 +187,7 @@ impl super::Launcher {
             group("In ForgeBar", rest(|k| matches!(k, Kind::Tool(_)))),
             group("Bookmarks", rest(|k| matches!(k, Kind::Bookmark(_)))),
             group("Apps", rest(|k| matches!(k, Kind::App(_)))),
+            group("Window", rest(|k| matches!(k, Kind::Place(_)))),
             group("System settings", rest(|k| matches!(k, Kind::Panel(_)))),
         ]
     }

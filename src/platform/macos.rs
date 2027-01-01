@@ -111,15 +111,26 @@ fn menu_bar_icon() -> Result<TrayIcon, String> {
     TrayIconBuilder::new().with_menu(Box::new(menu)).with_icon_templated(icon).build().map_err(|e| e.to_string())
 }
 
-/// Run AppleScript with values passed as arguments, never pasted into the script.
-fn applescript(lines: &[&str], args: &[&str]) -> bool {
+/// The words for running AppleScript with values passed as arguments, never pasted into the
+/// script.
+fn script_words<'a>(lines: &[&'a str], args: &[&'a str]) -> Vec<&'a str> {
     let mut v = vec!["-e", "on run argv"];
     for l in lines {
         v.extend(["-e", l]);
     }
     v.extend(["-e", "end run"]);
     v.extend(args);
-    run_ok("osascript", &v)
+    v
+}
+
+/// Run AppleScript. True when it worked.
+pub fn applescript(lines: &[&str], args: &[&str]) -> bool {
+    run_ok("osascript", &script_words(lines, args))
+}
+
+/// Run AppleScript and return what it says.
+pub fn applescript_output(lines: &[&str], args: &[&str]) -> Option<String> {
+    run_output("osascript", &script_words(lines, args))
 }
 
 pub fn open(target: &str) -> Result<(), String> {

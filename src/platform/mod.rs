@@ -10,6 +10,10 @@ pub mod glass;
 #[cfg(not(any(windows, target_os = "macos")))]
 #[path = "linux_apps.rs"]
 mod apps;
+#[cfg_attr(not(any(windows, target_os = "macos")), path = "linux_arrange.rs")]
+#[cfg_attr(target_os = "macos", path = "macos_arrange.rs")]
+#[cfg_attr(windows, path = "windows_arrange.rs")]
+mod arrange;
 #[cfg(not(any(windows, target_os = "macos")))]
 #[path = "linux_keys.rs"]
 mod keys;
@@ -27,6 +31,7 @@ mod imp;
 pub use apps::{launch, load_apps};
 #[cfg(not(any(windows, target_os = "macos")))]
 pub use keys::listen_for_keys;
+pub use arrange::{allow_arranging, arranging, window_mover};
 pub use imp::*;
 
 /// Ways to end or pause the session.

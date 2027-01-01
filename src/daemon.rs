@@ -1,8 +1,11 @@
 //! Background helper (`forgebar --daemon`), the always-running part: watches the
-//! clipboard, owns copied text, listens for shortcuts and keeps the file index fresh.
+//! clipboard, owns copied text, listens for shortcuts, arranges windows and keeps the file
+//! index fresh.
 
+use crate::arrange::Arranger;
 use crate::hotkey::Report;
-use crate::keys::{run_with_keys, Desk};
+use crate::keys::{self, run_with_keys, Desk};
+use crate::zones::Place;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -43,6 +46,18 @@ pub fn shortcuts(what: Keys) -> Result<Report, String> {
         std::thread::sleep(Duration::from_millis(150));
     }
     Err("The helper is not running, so shortcuts do not work. Open ForgeBar once to start it.".into())
+}
+
+/// Ask the helper to move the window that is in front once ours is gone.
+pub fn arrange(place: &Place) -> Result<(), String> {
+    let asked = crate::ipc::send(&crate::ipc::daemon_socket(), &format!("arrange\n{}", place.id));
+    match asked.as_deref() {
+        Ok("ok") => Ok(()),
+        _ => {
+            ensure_running();
+            Err("The helper was not running. Try again in a moment.".into())
+        }
+    }
 }
 
 /// Tell the helper that the settings changed, so switching something off counts at once.
@@ -96,7 +111,8 @@ fn start_index_thread() {
 pub fn run() {
     let (handler_tx, rx) = mpsc::channel::<Req>();
     let (desk, orders) = Desk::new();
-    let theirs = desk.clone();
+    let arranger = Arranger::start();
+    let (theirs, mover) = (desk.clone(), arranger.clone());
     let listening = crate::ipc::listen(&crate::ipc::daemon_socket(), move |cmd, payload| match cmd {
         "copy" => {
             let _ = handler_tx.send(Req::Copy(payload.to_string()));
@@ -106,7 +122,15 @@ pub fn run() {
             let _ = handler_tx.send(Req::Paste(payload.to_string()));
             "ok".into()
         }
+        "arrange" => match Place::find(payload) {
+            Some(place) => {
+                mover.place(place, FOCUS_RETURNS);
+                "ok".into()
+            }
+            None => "unknown".into(),
+        },
         "reload" => {
+            mover.reload();
             let _ = handler_tx.send(Req::Reload);
             "ok".into()
         }
@@ -118,6 +142,7 @@ pub fn run() {
         }
         "quit" => {
             theirs.stop();
+            mover.stop();
             std::process::exit(0);
         }
         _ => "unknown".into(),
@@ -128,7 +153,12 @@ pub fn run() {
     }
 
     start_index_thread();
-    run_with_keys(orders, move || {
+    // Windows are arranged right here, without the time a new process takes.
+    let pressed = move |item: &str| match Place::of_item(item) {
+        Some(place) => arranger.place(place, Duration::ZERO),
+        None => keys::open(item),
+    };
+    run_with_keys(orders, pressed, move || {
         std::thread::spawn(move || desk.apply(false));
         clipboard_loop(rx);
     });

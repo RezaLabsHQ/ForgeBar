@@ -62,6 +62,40 @@ impl Default for Look {
     }
 }
 
+/// Room left around windows that ForgeBar puts somewhere.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Gap {
+    None,
+    Small,
+    Large,
+}
+
+impl Gap {
+    pub fn points(self) -> f32 {
+        match self {
+            Gap::None => 0.0,
+            Gap::Small => 8.0,
+            Gap::Large => 16.0,
+        }
+    }
+}
+
+/// How windows are arranged. The keys for it are among the other shortcuts.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct WindowSettings {
+    pub gap: Gap,
+    /// Show places at the top of the screen while a window is dragged there.
+    pub drop_bar: bool,
+}
+
+impl Default for WindowSettings {
+    fn default() -> Self {
+        // Windows 11 shows its own there.
+        WindowSettings { gap: Gap::None, drop_bar: !cfg!(windows) }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct AiSettings {
@@ -106,6 +140,7 @@ pub struct Settings {
     pub ai: AiSettings,
     /// Keys that work everywhere, by what they open.
     pub shortcuts: Shortcuts,
+    pub windows: WindowSettings,
     pub screen: ScreenChoice,
     pub spot: Spot,
     /// For `Spot::Dragged`: points from the screen's top left corner.
@@ -130,6 +165,7 @@ impl Default for Settings {
             pinned_emoji: Vec::new(),
             ai: AiSettings::default(),
             shortcuts: Shortcuts::default(),
+            windows: WindowSettings::default(),
             screen: ScreenChoice::InUse,
             spot: Spot::Upper,
             dragged_to: None,
