@@ -4,9 +4,19 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+/// How long the app that was in front needs to get the focus back.
+const FOCUS_RETURNS: Duration = Duration::from_millis(180);
+
 enum Req {
     Copy(String),
     Paste(String),
+    /// The settings changed.
+    Reload,
+}
+
+/// Tell the helper that the settings changed, so switching something off counts at once.
+pub fn reload() {
+    std::thread::spawn(|| crate::ipc::send(&crate::ipc::daemon_socket(), "reload"));
 }
 
 pub fn ensure_running() {
@@ -144,6 +154,10 @@ pub fn run() {
             let _ = handler_tx.send(Req::Paste(payload.to_string()));
             "ok".into()
         }
+        "reload" => {
+            let _ = handler_tx.send(Req::Reload);
+            "ok".into()
+        }
         "quit" => {
             std::process::exit(0);
         }
@@ -158,59 +172,60 @@ pub fn run() {
     run_with_hotkey(move || clipboard_loop(rx));
 }
 
+/// How often the clipboard is looked at.
+const LOOK: Duration = Duration::from_millis(500);
+/// How often entries past their time are taken off the disk.
+const TIDY: Duration = Duration::from_secs(60 * 60);
+
 fn clipboard_loop(rx: mpsc::Receiver<Req>) {
     let mut settings = crate::settings::Settings::load();
-    let mut settings_at = Instant::now();
     let mut clipboard = arboard::Clipboard::new().ok();
-    let mut last_text: Option<String> = clipboard.as_mut().and_then(|c| c.get_text().ok());
+    let mut watch = crate::clipboard::Watch::starting_with(clipboard.as_mut().and_then(|c| c.get_text().ok()));
+    let mut tidied: Option<Instant> = None;
 
     loop {
-        while let Ok(req) = rx.try_recv() {
-            let (text, paste) = match req {
-                Req::Copy(t) => (t, false),
-                Req::Paste(t) => (t, true),
-            };
-            if clipboard.is_none() {
-                clipboard = arboard::Clipboard::new().ok();
+        let request = rx.recv_timeout(LOOK);
+        if clipboard.is_none() {
+            clipboard = arboard::Clipboard::new().ok();
+        }
+        match request {
+            Ok(Req::Reload) => {
+                settings = crate::settings::Settings::load();
+                tidied = None;
             }
-            if let Some(cb) = clipboard.as_mut() {
-                if cb.set_text(text.clone()).is_ok() {
-                    if settings.clipboard_enabled {
-                        crate::clipboard::record(&text, settings.keep_days);
-                    }
-                    last_text = Some(text.clone());
-                }
-            }
-            if paste {
+            Ok(Req::Copy(text)) => put(&mut clipboard, text, &settings, &mut watch),
+            Ok(Req::Paste(text)) => {
+                put(&mut clipboard, text, &settings, &mut watch);
                 // Give the launcher time to close so focus returns to the previous app.
-                std::thread::sleep(Duration::from_millis(180));
+                std::thread::sleep(FOCUS_RETURNS);
                 if !crate::platform::simulate_paste() {
                     crate::platform::notify("Copied to clipboard", crate::platform::PASTE_HELP);
                 }
             }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
 
-        if settings_at.elapsed() > Duration::from_secs(20) {
-            settings = crate::settings::Settings::load();
-            settings_at = Instant::now();
+        if tidied.is_none_or(|t| t.elapsed() > TIDY) {
+            crate::clipboard::forget_old(settings.keep_days);
+            tidied = Some(Instant::now());
         }
+        let Some(cb) = clipboard.as_mut().filter(|_| settings.clipboard_enabled) else { continue };
+        let Ok(text) = cb.get_text() else { continue };
+        // Passwords copied from a password manager never reach the disk. The text is read
+        // again after the check, which looked at whatever was on the clipboard by then.
+        if watch.is_worth_saving(&text, crate::platform::clipboard_is_secret) && cb.get_text().is_ok_and(|now| now == text) {
+            crate::clipboard::record(&text, settings.keep_days);
+        }
+    }
+}
 
+/// Put text on the clipboard for the launcher, and keep it like any other copy.
+fn put(clipboard: &mut Option<arboard::Clipboard>, text: String, settings: &crate::settings::Settings, watch: &mut crate::clipboard::Watch) {
+    if clipboard.as_mut().is_some_and(|cb| cb.set_text(text.clone()).is_ok()) {
         if settings.clipboard_enabled {
-            if clipboard.is_none() {
-                clipboard = arboard::Clipboard::new().ok();
-            }
-            if let Some(cb) = clipboard.as_mut() {
-                if let Ok(t) = cb.get_text() {
-                    if Some(&t) != last_text.as_ref() {
-                        // Passwords copied from a password manager never reach the disk.
-                        if !crate::platform::clipboard_is_secret() {
-                            crate::clipboard::record(&t, settings.keep_days);
-                        }
-                        last_text = Some(t);
-                    }
-                }
-            }
+            crate::clipboard::record(&text, settings.keep_days);
         }
-        std::thread::sleep(Duration::from_millis(500));
+        watch.saw(text);
     }
 }

@@ -48,6 +48,38 @@ fn safe_base_url(url: &str) -> Result<&str, String> {
     Err("The service address must start with https://.".into())
 }
 
+/// The question on its way to curl. The file goes when this value does, whatever happened.
+struct RequestFile(std::path::PathBuf);
+
+impl RequestFile {
+    fn write(body: &str) -> Result<RequestFile, String> {
+        let file = RequestFile(crate::store::cache_dir().join("ai_request.json"));
+        crate::store::write_private(&file.0, body.as_bytes()).map_err(|e| e.to_string())?;
+        Ok(file)
+    }
+}
+
+impl Drop for RequestFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// What curl reads on its standard input, so the key never shows in the process list. The
+/// "no-" lines win over the person's own .curlrc: it must not turn off the check of who
+/// answers, or print the key.
+fn curl_config(url: &str, key: &str) -> String {
+    format!(
+        "url = \"{url}\"\nproto = \"=http,https\"\nno-insecure\nno-verbose\nno-location\nheader = \"Authorization: Bearer {key}\"\nheader = \"Content-Type: application/json\"\nrequest = \"POST\"\nsilent\nshow-error\nmax-time = 120\n"
+    )
+}
+
+/// Forget the whole conversation.
+pub fn forget() {
+    save(&Chat::default());
+    crate::store::remove_copies(FILE);
+}
+
 /// Send the conversation and return the assistant's reply.
 pub fn ask(settings: &crate::settings::AiSettings, messages: &[Message]) -> Result<String, String> {
     let key = crate::secrets::api_key(settings)?;
@@ -61,17 +93,11 @@ pub fn ask(settings: &crate::settings::AiSettings, messages: &[Message]) -> Resu
     }
     let body = serde_json::json!({ "model": settings.model, "messages": msgs });
     let url = format!("{}/chat/completions", base);
-    // The key is passed on stdin (config) so it never shows in the process list.
-    let config = format!(
-        "url = \"{}\"\nproto = \"=http,https\"\nheader = \"Authorization: Bearer {}\"\nheader = \"Content-Type: application/json\"\nrequest = \"POST\"\nsilent\nshow-error\nmax-time = 120\n",
-        url,
-        key
-    );
-    let body_path = crate::store::cache_dir().join("ai_request.json");
-    crate::store::write_private(&body_path, body.to_string().as_bytes()).map_err(|e| e.to_string())?;
+    let config = curl_config(&url, &key);
+    let request = RequestFile::write(&body.to_string())?;
     let mut child = crate::platform::quiet_command("curl")
         .args(["--config", "-", "--data-binary"])
-        .arg(format!("@{}", body_path.to_string_lossy()))
+        .arg(format!("@{}", request.0.to_string_lossy()))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -81,7 +107,7 @@ pub fn ask(settings: &crate::settings::AiSettings, messages: &[Message]) -> Resu
         let _ = stdin.write_all(config.as_bytes());
     }
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(&body_path);
+    drop(request);
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
@@ -102,7 +128,17 @@ pub fn ask(settings: &crate::settings::AiSettings, messages: &[Message]) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::safe_base_url;
+    use super::{curl_config, safe_base_url};
+
+    /// Asks curl itself: a bad option would make it stop with code 2 before it connects.
+    #[test]
+    fn curl_accepts_the_request() {
+        use std::io::Write;
+        let mut curl = crate::platform::quiet_command("curl").args(["--config", "-"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        // Port 9 of this computer: nobody answers.
+        curl.stdin.take().unwrap().write_all(curl_config("http://127.0.0.1:9/v1", "sk-test").as_bytes()).unwrap();
+        assert_eq!(curl.wait().unwrap().code(), Some(7), "could not connect");
+    }
 
     #[test]
     fn keys_only_go_to_https_or_this_computer() {

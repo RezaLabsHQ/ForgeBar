@@ -42,8 +42,22 @@ impl Sort {
 }
 
 fn is_file(line: &str) -> bool {
+    local_path(line, cfg!(windows)).is_some_and(|path| std::path::Path::new(path).exists())
+}
+
+/// The path in `line`, if it is certain to be on this computer. Just looking at anything
+/// else, such as `//server/share`, makes Windows sign in to that server with the person's
+/// name and password hash. Copied text can come from any web page, so it is never tried.
+fn local_path(line: &str, windows: bool) -> Option<&str> {
     let path = line.strip_prefix("file://").unwrap_or(line);
-    path.starts_with('/') && std::path::Path::new(path).exists()
+    if windows {
+        let path = path.strip_prefix('/').unwrap_or(path);
+        let drive = matches!(path.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
+        return drive.then_some(path);
+    }
+    // /net and /Network are where automounters reach out to other computers.
+    let elsewhere = ["//", "/net/", "/Network/"].iter().any(|start| path.starts_with(start));
+    (path.starts_with('/') && !elsewhere).then_some(path)
 }
 
 fn is_color(text: &str) -> bool {
@@ -100,6 +114,58 @@ fn drop_old(shelf: &mut Shelf<Copied>, keep_days: u32) {
     shelf.entries.retain(|e| e.pinned || e.touched >= oldest);
 }
 
+/// Take what is past its time off the disk, also when nothing new is copied.
+pub fn forget_old(keep_days: u32) {
+    let before = Shelf::<Copied>::load().entries.len();
+    if history(keep_days).len() < before {
+        Shelf::update(|s| drop_old(s, keep_days));
+    }
+}
+
+/// Delete everything, pinned or not, and the rescue copies the store may have made.
+pub fn forget_all() {
+    Shelf::<Copied>::update(|s| s.entries.clear());
+    store::remove_copies(Copied::FILE);
+}
+
+/// How often a clipboard owner that does not answer is asked again.
+const TRIES: u8 = 3;
+
+/// Decides which new clipboard texts are saved.
+#[derive(Default)]
+pub struct Watch {
+    last: Option<String>,
+    unanswered: u8,
+}
+
+impl Watch {
+    /// Start with what is there already, which is not a new copy.
+    pub fn starting_with(text: Option<String>) -> Watch {
+        Watch { last: text, unanswered: 0 }
+    }
+
+    /// Take a text as seen without saving it.
+    pub fn saw(&mut self, text: String) {
+        *self = Watch::starting_with(Some(text));
+    }
+
+    /// Whether to save `text`. `secret` says if a password manager marked it, or None when
+    /// nobody answered. Not knowing counts as secret: a lost entry can be copied again, a
+    /// saved password cannot be taken back.
+    pub fn is_worth_saving(&mut self, text: &str, secret: impl FnOnce() -> Option<bool>) -> bool {
+        if self.last.as_deref() == Some(text) {
+            return false;
+        }
+        let answer = secret();
+        if answer.is_none() && self.unanswered + 1 < TRIES {
+            self.unanswered += 1;
+            return false;
+        }
+        self.saw(text.into());
+        answer == Some(false)
+    }
+}
+
 /// Remember one copy. Called by the background helper.
 pub fn record(text: &str, keep_days: u32) {
     if text.trim().is_empty() || text.len() > LONGEST {
@@ -140,6 +206,30 @@ mod tests {
     #[test]
     fn copies_are_sorted_into_kinds() {
         assert_eq!(["hello", "https://a.b/c", "https://a.b and more", "rgb(1, 2, 3)", "#fff", "/", "/no/such/file"].map(Sort::of), [Sort::Text, Sort::Link, Sort::Text, Sort::Color, Sort::Color, Sort::File, Sort::Text]);
+    }
+
+    #[test]
+    fn copied_text_never_makes_windows_sign_in_somewhere() {
+        for reaches_out in ["//evil.com/share/x", "file:////evil.com/share", "/\\evil.com\\share", "\\\\evil.com\\share", "file://evil.com/share", "/??/UNC/evil.com/share", "/c", "1:/x"] {
+            assert_eq!(local_path(reaches_out, true), None, "{reaches_out}");
+        }
+        assert_eq!(["file:///C:/a.txt", "D:\\b"].map(|p| local_path(p, true)), [Some("C:/a.txt"), Some("D:\\b")]);
+        for reaches_out in ["//evil.com/share", "file:////evil.com/x", "/net/evil.com/x", "/Network/Servers/x", "file://evil.com/x", "relative"] {
+            assert_eq!(local_path(reaches_out, false), None, "{reaches_out}");
+        }
+        assert_eq!(["/etc", "file:///etc"].map(|p| local_path(p, false)), [Some("/etc"); 2]);
+    }
+
+    #[test]
+    fn a_text_is_only_saved_when_it_is_known_not_to_be_secret() {
+        let mut w = Watch::starting_with(Some("old".into()));
+        assert!(!w.is_worth_saving("old", || Some(false)), "it was there before");
+        assert!(w.is_worth_saving("new", || Some(false)) && !w.is_worth_saving("new", || Some(false)));
+        assert!(!w.is_worth_saving("password", || Some(true)) && !w.is_worth_saving("password", || Some(false)));
+        // An owner that answers late is asked again, one that never does is not trusted.
+        assert!(!w.is_worth_saving("slow", || None) && w.is_worth_saving("slow", || Some(false)));
+        assert!((0..TRIES).all(|_| !w.is_worth_saving("silent", || None)));
+        assert!(!w.is_worth_saving("silent", || Some(false)));
     }
 
     #[test]

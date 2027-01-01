@@ -3,8 +3,7 @@
 use crate::platform::glass::Glass;
 use crate::settings::{Corners, Density, ScreenChoice, Settings, Spot, ThemeChoice};
 use crate::theme::{self, Palette};
-use crate::shelf::Shelf;
-use crate::{clipboard::Copied, items, platform, screens::{self, Screen}, secrets, store, ui, usage::Usage};
+use crate::{ai, clipboard, daemon, items, platform, screens::{self, Screen}, secrets, store, ui, usage::Usage};
 use eframe::egui::{self, Align2, Color32, Key, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
@@ -181,6 +180,7 @@ impl SettingsApp {
             cur.dragged_to = keep_drag;
             cur.pinned_emoji = keep_pins;
         });
+        daemon::reload();
     }
 
     /// A titled group of rows on one quiet surface.
@@ -649,6 +649,7 @@ impl SettingsApp {
     fn advanced(&mut self, ui: &mut egui::Ui) {
         let mut reset_rank = false;
         let mut clear_clip = false;
+        let mut clear_chat = false;
         let mut open_data = false;
         self.group(ui, "Data", |ui| {
             self.row(ui, "Usage", "Forget what you opened and how often, so nothing moves up any more", 140.0, |ui| {
@@ -656,6 +657,9 @@ impl SettingsApp {
             });
             self.row(ui, "Clipboard", "Delete everything it kept, pinned entries too", 140.0, |ui| {
                 clear_clip = ui.button("Clear").clicked();
+            });
+            self.row(ui, "Ask AI", "Delete the questions you asked and the answers", 140.0, |ui| {
+                clear_chat = ui.button("Delete chat").clicked();
             });
             self.row(ui, "Data folder", "Where snippets, bookmarks and the clipboard list are kept", 140.0, |ui| {
                 open_data = ui.button("Open folder").clicked();
@@ -666,8 +670,12 @@ impl SettingsApp {
             self.status = "Usage was forgotten".to_string();
         }
         if clear_clip {
-            Shelf::<Copied>::update(|s| s.entries.clear());
+            clipboard::forget_all();
             self.status = "The clipboard list was cleared".to_string();
+        }
+        if clear_chat {
+            ai::forget();
+            self.status = "The chat was deleted".to_string();
         }
         if open_data {
             if let Err(e) = platform::open(&store::data_dir().to_string_lossy()) {

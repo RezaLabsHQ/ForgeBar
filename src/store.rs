@@ -109,6 +109,15 @@ fn write<T: Serialize>(name: &str, value: &T) {
     }
 }
 
+/// Delete the copies kept next to a stored value: a damaged file put aside for rescue, and
+/// what an interrupted save left behind.
+pub fn remove_copies(name: &str) {
+    let _lock = Lock::take(name);
+    for ending in ["json.damaged", "json.tmp"] {
+        let _ = fs::remove_file(path_for(name).with_extension(ending));
+    }
+}
+
 /// Read a stored value (default when missing or unreadable).
 pub fn load<T: DeserializeOwned + Default>(name: &str) -> T {
     let _lock = Lock::take(name);

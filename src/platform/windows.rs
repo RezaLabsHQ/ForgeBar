@@ -221,12 +221,17 @@ pub fn trash(p: &Path) -> bool {
     powershell(script, &[("FB_PATH", &p.to_string_lossy())]).is_some() && !p.exists()
 }
 
-/// Password managers mark secrets with these clipboard formats.
-pub fn clipboard_is_secret() -> bool {
-    ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"]
-        .iter()
-        .filter_map(|name| clipboard_win::raw::register_format(name))
-        .any(|f| clipboard_win::raw::is_format_avail(f.get()))
+/// Whether a password manager marked the clipboard. The first two formats say so by being
+/// there, the third by holding a zero.
+pub fn clipboard_is_secret() -> Option<bool> {
+    use clipboard_win::{formats::RawData, raw};
+    let present = |name: &str| raw::register_format(name).map(|f| f.get()).filter(|f| raw::is_format_avail(*f));
+    if ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"].into_iter().any(|name| present(name).is_some()) {
+        return Some(true);
+    }
+    let Some(format) = present("CanIncludeInClipboardHistory") else { return Some(false) };
+    let value: Vec<u8> = clipboard_win::get_clipboard(RawData(format)).ok()?;
+    Some(value.iter().all(|byte| *byte == 0))
 }
 
 fn find_links(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {

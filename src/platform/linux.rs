@@ -383,12 +383,8 @@ pub fn trash(p: &Path) -> bool {
 }
 
 /// Password managers mark copied secrets with an extra clipboard format.
-/// True when the current clipboard carries that mark.
-pub fn clipboard_is_secret() -> bool {
-    secret_mark().unwrap_or(false)
-}
-
-fn secret_mark() -> Option<bool> {
+/// Whether the current clipboard carries that mark; None when its owner does not answer.
+pub fn clipboard_is_secret() -> Option<bool> {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, CreateWindowAux, WindowClass};
     use x11rb::protocol::Event;
