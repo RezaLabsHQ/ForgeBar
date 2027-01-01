@@ -11,8 +11,12 @@ Fixes go into the newest release. Older versions do not get updates.
 - Settings, history and caches are in folders only your user can open.
 - The AI key goes into the system keychain. Without one, it is kept in the settings file, readable only by you.
 - The AI key is only sent over HTTPS, or to a server on your own computer.
-- Passwords that a password manager marks as secret are not saved to the clipboard history.
+- Passwords that a password manager marks as secret are not saved to the clipboard history. When ForgeBar cannot tell, it does not save the text.
+- Turning the clipboard history off counts at once, and clearing it also removes its rescue copies.
+- ForgeBar goes online only to get exchange rates when you convert money, and to send what you ask the AI.
 - The window and the helper talk through a socket in a private folder, not over the network.
+- On KDE, ForgeBar arranges windows with small scripts for the window manager. They report positions and sizes, never titles, and only answers from the window manager itself are accepted.
+- The macOS app uses the hardened runtime, so other programs cannot load code into it and borrow its permissions.
 - ForgeBar's own code has no `unsafe` blocks; the compiler enforces this. Its dependencies do.
 
 ## What it does not protect

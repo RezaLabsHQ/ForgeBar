@@ -6,7 +6,7 @@ use super::{Launcher, List, View};
 use crate::calc::Sum;
 use crate::clipboard::{parse_color, Sort};
 use crate::hotkey::Combo;
-use crate::items::Icon;
+use crate::items::{Icon, Kind};
 use crate::theme::{self, Palette};
 use crate::ui;
 use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
@@ -24,6 +24,11 @@ fn opening(keys: Option<Combo>) -> String {
     let desktop = if cfg!(any(windows, target_os = "macos")) { "" } else { " GNOME asks to turn them on there once." };
     format!("{start} This works while the helper runs; Settings > General can start it with your computer. Other keys, and keys for your apps, are in Settings > Shortcuts.{desktop}")
 }
+const ARRANGING: &str = if cfg!(windows) {
+    "Type a place such as left half or next screen, or give places keys in Settings > Windows. There you can also turn on a bar for dragging windows to a place."
+} else {
+    "Drag a window to the top of the screen and let go on a place. Or type a place, such as left half or next screen, or give it keys in Settings > Windows."
+};
 const PASTING: &str = if cfg!(windows) {
     "Enter types Ctrl+V for you in the app you were using."
 } else if cfg!(target_os = "macos") {
@@ -335,6 +340,7 @@ impl Launcher {
             ("Calculate", "Type a sum or a conversion, such as 20% of 80, 10 km in miles or 100 usd to eur."),
             ("Do more", if cfg!(target_os = "macos") { "Return does the main thing. Tab or ⌘K shows what else you can do. Escape goes back." } else { "Enter does the main thing. Tab or Ctrl+K shows what else you can do. Escape goes back." }),
             ("Open apps without searching", "Choose an app, press Tab and pick \"Set a shortcut\". Its keys then work from anywhere."),
+            ("Arrange windows", ARRANGING),
             ("Paste", PASTING),
             ("Clipboard", "Everything you copy is kept on this computer. Settings > Features says for how long, or turns it off."),
             ("Snippets and bookmarks", "Save text and links you use again and again. A bookmark with {query} in it asks for text first."),
@@ -342,7 +348,9 @@ impl Launcher {
         ui.allocate_new_ui(egui::UiBuilder::new().max_rect(area), |ui| {
             egui::ScrollArea::vertical().id_salt("help").auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
-                for (title, text) in topics {
+                // Some desktops do not let us move windows.
+                let can_arrange = self.items.iter().any(|i| matches!(i.kind, Kind::Place(_)));
+                for (title, text) in topics.into_iter().filter(|(_, text)| can_arrange || *text != ARRANGING) {
                     ui.label(RichText::new(title).font(ui::medium(theme::FONT_MD)).color(pal.text()));
                     ui.add(egui::Label::new(RichText::new(text).color(pal.text2())).wrap());
                     ui.add_space(10.0);

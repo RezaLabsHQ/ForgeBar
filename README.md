@@ -14,11 +14,11 @@ Press Alt+Space, type a few letters, press Enter.
 [![Written in Rust](https://img.shields.io/badge/written%20in-Rust-24384F?logo=rust)](https://www.rust-lang.org)
 [![Unsafe code: forbidden](https://img.shields.io/badge/unsafe%20code-forbidden-24384F)](SECURITY.md)
 
-[Install](#install) · [Keys](#keys) · [Privacy and security](#privacy-and-security) · [Contribute](#contribute) · [License](#license)
+[Install](#install) · [Keys](#keys) · [Your own shortcuts](#your-own-shortcuts) · [Arrange windows](#arrange-windows) · [Privacy and security](#privacy-and-security) · [Contribute](#contribute) · [License](#license)
 
 </div>
 
-It opens apps, files, links and system settings, does calculations and conversions, keeps a clipboard history, stores snippets and bookmarks, finds emoji and can chat with an AI service you choose.
+It opens apps, files, links and system settings, does calculations and conversions, keeps a clipboard history, stores snippets and bookmarks, finds emoji, puts windows in place and can chat with an AI service you choose.
 
 ![Typing in ForgeBar to open an app, convert a weight, find a file and look through the clipboard history](docs/images/demo.gif)
 
@@ -72,14 +72,29 @@ The builds are not signed by a paid certificate, so Windows SmartScreen may warn
 
 On macOS, use Cmd instead of Ctrl, and Cmd+D to delete.
 
+## Your own shortcuts
+
+Settings > Shortcuts has the keys that open ForgeBar, and keys for anything you open often: apps, bookmarks, tools and system settings. You can also choose an item in the launcher, press Tab and pick "Set a shortcut". ForgeBar tells you when another program already uses the keys.
+
+## Arrange windows
+
+Put the window you work in on a half, a quarter, a third or two thirds of the screen, in the center, on the next screen, or back where it was:
+
+- **With the mouse:** drag a window to the top of the screen. A bar with all places opens, and a preview shows where the window will go. Let go on a place, or press Escape to leave the window alone.
+- **With keys:** Settings > Windows lists every place. Choose keys for the ones you want, or press "Use suggested keys" for a full set.
+- **By name:** type "left half" in ForgeBar and press Enter.
+
+Settings > Windows also sets the gap between windows and turns the bar off. On Windows the bar is off at first, because Windows 11 shows its own in the same spot.
+
 ## Commands
 
-| Command               | What it does                                                      |
-| --------------------- | ----------------------------------------------------------------- |
-| `forgebar --toggle`   | Opens the launcher, or closes it if it is open                    |
-| `forgebar --settings` | Opens the settings window                                         |
-| `forgebar --daemon`   | Runs the background helper: hotkey, clipboard history, file index |
-| `forgebar --quit`     | Stops the window and the helper                                   |
+| Command               | What it does                                                     |
+| --------------------- | ---------------------------------------------------------------- |
+| `forgebar --toggle`   | Opens the launcher, or closes it if it is open                   |
+| `forgebar --run ITEM` | Opens one item, such as `app:firefox.desktop`                    |
+| `forgebar --settings` | Opens the settings window                                        |
+| `forgebar --daemon`   | Runs the background helper: shortcuts, clipboard, windows, files |
+| `forgebar --quit`     | Stops the window and the helper                                  |
 
 ForgeBar uses `curl` for currency rates and Ask AI.
 
@@ -91,14 +106,18 @@ Settings > General > Opens at sets the position (top, above center, center, or w
 
 |                            | Linux                                                                                         | Windows           | macOS                              |
 | -------------------------- | --------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------- |
-| Hotkey                     | X11: built in. GNOME: one click in Settings. Other Wayland desktops: bind `forgebar --toggle` | Alt+Space         | Option+Space                       |
+| Shortcuts                  | X11, KDE: built in. GNOME: one click in Settings. Other Wayland: bind `forgebar --toggle`     | Yes               | Yes                                |
+| Opens with, at first       | Alt+Space                                                                                     | Alt+Space         | Option+Space                       |
+| Arrange windows            | KDE Plasma 6 and X11. Other Wayland desktops do not allow it                                  | Yes               | Needs the Accessibility permission |
 | Opens on the screen in use | X11 and KDE Plasma. Other Wayland desktops: the main screen                                   | Yes               | Yes                                |
 | Menu bar icon              | No                                                                                            | No                | Open, Settings and Quit            |
 | Glass blur                 | KDE Plasma. Elsewhere the window stays nearly solid                                           | Acrylic           | Vibrancy                           |
 | Paste into apps            | Needs `xdotool`, `wtype` or `ydotool`                                                         | Built in          | Needs the Accessibility permission |
 | App icons                  | Yes                                                                                           | First letter only | Yes                                |
 
-On KDE Plasma, KRunner owns Alt+Space. Change KRunner's shortcut in System Settings > Keyboard > Shortcuts, then bind `forgebar --toggle` there.
+On KDE Plasma, KRunner owns Alt+Space. Choose other keys for ForgeBar in Settings > Shortcuts, or change KRunner's in System Settings > Keyboard > Shortcuts.
+
+On macOS, File Search leaves out Desktop, Documents and Downloads until you allow Full Disk Access. One button in Settings > General opens the right page, and that one switch covers all folders.
 
 ## Privacy and security
 
@@ -106,7 +125,8 @@ On KDE Plasma, KRunner owns Alt+Space. Change KRunner's shortcut in System Setti
 - The AI key goes into the system keychain (Secret Service, Credential Manager or Keychain). Without a keychain it stays in the settings file, readable only by you.
 - The AI key is only sent over HTTPS, or to a server on your own computer.
 - Passwords copied from a password manager that marks them are not saved to the clipboard history.
-- ForgeBar goes online for currency rates and for AI questions you ask. There is no telemetry.
+- ForgeBar goes online when you convert money, to get the exchange rates, and when you ask the AI something. There is no telemetry.
+- To arrange windows, ForgeBar looks at their position and size. The bar at the top also watches the mouse while it is on; nothing of that is stored.
 - The code contains no `unsafe` blocks; the compiler enforces this.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
@@ -119,15 +139,17 @@ Clipboard history itself is not encrypted. Turn it off in Settings > Features if
 
 ## Code map
 
-| Path                                            | Contents                                            |
-| ----------------------------------------------- | --------------------------------------------------- |
-| `src/launcher/`, `src/settings_ui.rs`           | The two windows                                     |
-| `src/items.rs`, `src/search.rs`, `src/usage.rs` | What can be found, matching, and what is used often |
-| `src/shelf.rs`                                  | Saved lists: clipboard, snippets, bookmarks         |
-| `src/theme.rs`, `src/ui.rs`, `src/icons.rs`     | Colors, controls and icons                          |
-| `src/screens.rs`                                | Which screen the launcher opens on, and where       |
-| `src/platform/`                                 | Everything that differs between systems             |
-| `src/store.rs`, `src/secrets.rs`, `src/ipc.rs`  | Files, keychain and messages between processes      |
+| Path                                                               | Contents                                                  |
+| ------------------------------------------------------------------ | --------------------------------------------------------- |
+| `src/launcher/`, `src/settings_ui.rs`                              | The two windows                                           |
+| `src/items.rs`, `src/search.rs`, `src/usage.rs`                    | What can be found, matching, and what is used often       |
+| `src/shelf.rs`                                                     | Saved lists: clipboard, snippets, bookmarks               |
+| `src/theme.rs`, `src/ui.rs`, `src/icons.rs`                        | Colors, controls and icons                                |
+| `src/screens.rs`                                                   | Which screen the launcher opens on, and where             |
+| `src/hotkey.rs`, `src/keys.rs`                                     | Shortcuts that work in every app                          |
+| `src/zones.rs`, `src/arrange.rs`, `src/drags.rs`, `src/dropbar.rs` | Places for windows, moving them, and the bar for dragging |
+| `src/platform/`                                                    | Everything that differs between systems                   |
+| `src/store.rs`, `src/secrets.rs`, `src/ipc.rs`                     | Files, keychain and messages between processes            |
 
 ## License
 
