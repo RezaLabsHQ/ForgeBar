@@ -1,11 +1,11 @@
-//! The ForgeBar logo (RezaLabsHQ): a search bar on an anvil, struck into sparks.
+//! The ForgeBar logo (RezaLabsHQ): an F made from a command bar. The ember is the cursor.
 //! The drawings are assets/logo/*.svg. After changing them, refresh the icon files with
 //! `cargo test -- --ignored write_icon_files`.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Vec2};
 
 const FULL: &str = include_str!("../assets/logo/forgebar.svg");
-/// Fewer, heavier shapes, so it still reads at the size of a tray icon.
+/// The same mark, larger in its tile, so it still reads at the size of a tray icon.
 const SMALL: &str = include_str!("../assets/logo/forgebar-small.svg");
 /// One colour, for the macOS menu bar.
 #[cfg(target_os = "macos")]
