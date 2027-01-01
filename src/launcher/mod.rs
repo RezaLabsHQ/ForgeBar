@@ -285,6 +285,8 @@ pub struct Launcher {
     files: Vec<String>,
     files_ready: bool,
     rates: calc::Rates,
+    /// Rates are fetched at most once per window, and only for someone who converts money.
+    asked_for_rates: bool,
     chat: ai::Chat,
     icons: apps::IconFinder,
 
@@ -351,8 +353,6 @@ impl Launcher {
                 found
             })
         });
-        let rates = calc::load_rates();
-        let rates_slot = (!shot && calc::rates_stale(&rates)).then(|| in_background(calc::refresh_rates));
 
         let mut l = Launcher {
             pal,
@@ -375,11 +375,12 @@ impl Launcher {
             emoji: Vec::new(),
             files: Vec::new(),
             files_ready: false,
-            rates,
+            rates: calc::load_rates(),
+            asked_for_rates: shot,
             chat: ai::load(),
             icons: apps::IconFinder::new(),
             files_slot: Some(files_slot),
-            rates_slot,
+            rates_slot: None,
             answer_slot: None,
             asked_to_close,
             picture: picture.map(|path| Picture { path, asked: false }),
@@ -710,6 +711,18 @@ impl Launcher {
         self.answer_slot = Some(in_background(move || ai::ask(&service, &messages)));
     }
 
+    /// Get new exchange rates when money is converted and the saved ones are old. Not before:
+    /// the service would learn when this computer is in use.
+    fn want_rates(&mut self) {
+        let View::List { list: List::Home, typed } = self.view() else { return };
+        if !self.asked_for_rates && calc::asks_for_money(typed) {
+            self.asked_for_rates = true;
+            if calc::rates_stale(&self.rates) {
+                self.rates_slot = Some(in_background(calc::refresh_rates));
+            }
+        }
+    }
+
     /// Pick up what background threads finished.
     fn collect(&mut self, ctx: &egui::Context) {
         if let Some(found) = take(&mut self.files_slot) {
@@ -948,6 +961,7 @@ impl eframe::App for Launcher {
         }
 
         self.build_rows(ctx);
+        self.want_rates();
         let actions = self.actions();
         self.handle_keys(ctx, &actions);
         self.build_rows(ctx);

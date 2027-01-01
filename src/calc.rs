@@ -147,6 +147,15 @@ pub fn rates_stale(r: &Rates) -> bool {
     r.rates.is_empty() || crate::store::now_i64() - r.updated > 86_400
 }
 
+/// Whether `query` converts money, so it needs rates. Every word of three letters passes for
+/// a currency here: the real names only come with the rates.
+pub fn asks_for_money(query: &str) -> bool {
+    let words = query.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| w.len() == 3).map(str::to_uppercase);
+    let known = ["USD", "EUR", "JPY", "INR"].into_iter().chain(currency_symbols().iter().map(|(_, code)| *code)).map(String::from);
+    let rates = Rates { updated: 0, rates: words.chain(known).map(|code| (code, 1.0)).collect() };
+    evaluate(query, &rates).is_some_and(|sum| sum.kind == Cat::Currency.label())
+}
+
 // ---------------- lexer ----------------
 
 #[derive(Clone, Debug, PartialEq)]
@@ -265,6 +274,7 @@ struct Parser<'a> {
     toks: Vec<Tok>,
     pos: usize,
     rates: &'a Rates,
+    depth: u8,
     units: Vec<(&'static [&'static str], Cat, f64, &'static str, &'static str)>,
     used_operator: bool,
     used_conversion: bool,
@@ -434,7 +444,24 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Go one level deeper, and give up where nobody would nest a sum by hand: a window has
+    /// only so much stack.
+    fn nested(&mut self, part: fn(&mut Self) -> Option<Val>) -> Option<Val> {
+        const DEEPEST: u8 = 48;
+        if self.depth == DEEPEST {
+            return None;
+        }
+        self.depth += 1;
+        let value = part(self);
+        self.depth -= 1;
+        value
+    }
+
     fn power(&mut self) -> Option<Val> {
+        self.nested(Self::power_here)
+    }
+
+    fn power_here(&mut self) -> Option<Val> {
         let base = self.unary()?;
         if let Some(Tok::Op('^')) = self.peek() {
             self.pos += 1;
@@ -449,12 +476,12 @@ impl<'a> Parser<'a> {
         match self.peek() {
             Some(Tok::Op('-')) => {
                 self.pos += 1;
-                let v = self.unary()?;
+                let v = self.nested(Self::unary)?;
                 Some(Val { v: -v.v, ..v })
             }
             Some(Tok::Op('+')) => {
                 self.pos += 1;
-                self.unary()
+                self.nested(Self::unary)
             }
             _ => self.postfix(),
         }
@@ -658,7 +685,7 @@ pub fn evaluate(query: &str, rates: &Rates) -> Option<Sum> {
     if toks.is_empty() {
         return None;
     }
-    let mut p = Parser { toks, pos: 0, rates, units: unit_table(), used_operator: false, used_conversion: false };
+    let mut p = Parser { toks, pos: 0, rates, units: unit_table(), depth: 0, used_operator: false, used_conversion: false };
     let v = p.statement()?;
     if p.pos != p.toks.len() {
         return None;
@@ -690,5 +717,22 @@ mod tests {
         assert_eq!(ev("100 c to f").as_deref(), Some("212 °F"));
         assert_eq!(ev("42"), None);
         assert_eq!(ev("hello"), None);
+    }
+
+    #[test]
+    fn only_money_asks_for_exchange_rates() {
+        for money in ["100 usd to eur", "€20 in dollars", "15 chf in gbp", "$5 * 3"] {
+            assert!(asks_for_money(money), "{money}");
+        }
+        for other in ["", "2+2", "10 km in miles", "firefox", "usd", "my cat", "20% of 80"] {
+            assert!(!asks_for_money(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn deep_nesting_does_not_run_out_of_stack() {
+        let small_stack = std::thread::Builder::new().stack_size(768 * 1024);
+        small_stack.spawn(|| ["(", "-", "2^", "-("].map(|s| assert_eq!(ev(&s.repeat(100)), None))).unwrap().join().unwrap();
+        assert_eq!(ev(&format!("{}1+1{}", "(".repeat(20), ")".repeat(20))).as_deref(), Some("2"));
     }
 }
