@@ -205,7 +205,8 @@ mod tests {
 
     #[test]
     fn copies_are_sorted_into_kinds() {
-        assert_eq!(["hello", "https://a.b/c", "https://a.b and more", "rgb(1, 2, 3)", "#fff", "/", "/no/such/file"].map(Sort::of), [Sort::Text, Sort::Link, Sort::Text, Sort::Color, Sort::Color, Sort::File, Sort::Text]);
+        let root = if cfg!(windows) { "C:\\" } else { "/" };
+        assert_eq!(["hello", "https://a.b/c", "https://a.b and more", "rgb(1, 2, 3)", "#fff", root, "/no/such/file"].map(Sort::of), [Sort::Text, Sort::Link, Sort::Text, Sort::Color, Sort::Color, Sort::File, Sort::Text]);
     }
 
     #[test]
