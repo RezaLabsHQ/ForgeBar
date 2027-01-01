@@ -63,7 +63,7 @@ pub fn follow_theme(dark: bool) {
 
 /// The helper's icon in the menu bar. It stays there as long as this value lives.
 pub struct MenuBar {
-    _icon: Option<TrayIcon>,
+    icon: Option<TrayIcon>,
     active: bool,
 }
 
@@ -72,7 +72,15 @@ impl MenuBar {
     pub fn new() -> MenuBar {
         let icon = menu_bar_icon().map_err(|e| eprintln!("ForgeBar has no menu bar icon: {e}")).ok();
         // Counts as active until seen otherwise, so starting up never opens the launcher.
-        MenuBar { _icon: icon, active: true }
+        MenuBar { icon, active: true }
+    }
+
+    /// Say under the pointer which keys open ForgeBar.
+    pub fn show_keys(&self, keys: Option<crate::hotkey::Combo>) {
+        let text = keys.map_or(crate::APP_NAME.to_string(), |k| format!("{} ({})", crate::APP_NAME, k.text()));
+        if let Some(icon) = &self.icon {
+            let _ = icon.set_tooltip(Some(text));
+        }
     }
 
     /// Opening ForgeBar.app while the helper runs starts nothing new: macOS only makes the
@@ -100,7 +108,7 @@ fn menu_bar_icon() -> Result<TrayIcon, String> {
     let picture = crate::logo::menu_bar_icon(36);
     let icon = Icon::from_rgba(picture.rgba, picture.width, picture.height).map_err(|e| e.to_string())?;
     // A template: macOS colours it to match the menu bar.
-    TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("ForgeBar (⌥ Space)").with_icon_templated(icon).build().map_err(|e| e.to_string())
+    TrayIconBuilder::new().with_menu(Box::new(menu)).with_icon_templated(icon).build().map_err(|e| e.to_string())
 }
 
 /// Run AppleScript with values passed as arguments, never pasted into the script.
@@ -147,6 +155,11 @@ pub fn screen_in_use(screens: &[Screen]) -> Option<usize> {
     let main_h = screens.iter().find(|s| s.main)?.rect.height();
     let p = NSEvent::mouseLocation();
     screens::containing(screens, Pos2::new(p.x as f32, main_h - p.y as f32))
+}
+
+/// Only needed where the window library does not report Command.
+pub fn system_key_held() -> bool {
+    false
 }
 
 pub fn reveal(path: &Path) -> Result<(), String> {
@@ -201,22 +214,6 @@ pub const PASTE_HELP: &str = "Press ⌘V to paste. For automatic paste, allow Fo
 /// Press Cmd+V in the app that has focus now (needs the Accessibility permission).
 pub fn simulate_paste() -> bool {
     applescript(&["tell application \"System Events\" to keystroke \"v\" using command down"], &[])
-}
-
-pub fn gnome_available() -> bool {
-    false
-}
-
-pub fn gnome_shortcut_installed() -> bool {
-    false
-}
-
-pub fn install_gnome_shortcut() -> Result<(), String> {
-    Err("This is only needed on GNOME.".into())
-}
-
-pub fn remove_gnome_shortcut() -> Result<(), String> {
-    Err("This is only needed on GNOME.".into())
 }
 
 const AGENT: &str = "com.rezalabshq.forgebar";

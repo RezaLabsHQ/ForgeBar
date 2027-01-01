@@ -84,6 +84,7 @@ const CHANGE: Keys = Keys::with_main(Key::E);
 const NEW: Keys = Keys::with_main(Key::N);
 const PIN: Keys = Keys::with_main(Key::P);
 const SAVE: Keys = Keys::with_main(Key::S);
+const SHORTCUT: Keys = Keys::with_main(Key::K).with_shift();
 const UPDATE: Keys = Keys::with_main(Key::R);
 const FILTER: Keys = Keys::with_main(Key::F);
 // Mac keyboards often have no Delete key, and Cmd+Backspace empties the search field.
@@ -122,6 +123,8 @@ pub enum Do {
     Fill,
     Ask(String),
     NewChat,
+    /// Choose keys that open this item from anywhere.
+    Shortcut(String),
 }
 
 /// Asked before something that cannot be undone.
@@ -250,7 +253,7 @@ impl super::Launcher {
         }
     }
 
-    fn item_actions(&self, item: &Item) -> Vec<Action> {
+    pub(super) fn item_actions(&self, item: &Item) -> Vec<Action> {
         let mut open = action("Open", ENTER, Do::Open(item.clone()));
         let mut more = Vec::new();
         match &item.kind {
@@ -286,6 +289,8 @@ impl super::Launcher {
                 }
             }
         }
+        let has_keys = self.settings.shortcuts.get(&item.key).is_some();
+        more.push(action(if has_keys { "Change its shortcut" } else { "Set a shortcut" }, SHORTCUT, Do::Shortcut(item.key.clone())));
         if self.usage.knows(&item.key) {
             more.push(action("Forget how often I use this", None, Do::Forget(item.key.clone())));
         }

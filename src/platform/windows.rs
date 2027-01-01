@@ -45,6 +45,12 @@ pub fn screen_in_use(screens: &[Screen]) -> Option<usize> {
     screens::containing(screens, Pos2::new(x as f32, y as f32))
 }
 
+/// Whether a Windows key is down. The window library does not say.
+pub fn system_key_held() -> bool {
+    use winsafe::co::VK;
+    [VK::LWIN, VK::RWIN].into_iter().any(winsafe::GetAsyncKeyState)
+}
+
 pub fn reveal(path: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     // Explorer wants /select,"path" unescaped. A Windows path cannot hold a quote.
@@ -104,22 +110,6 @@ pub fn simulate_paste() -> bool {
     }
     let sent = keys.key(Key::V, Direction::Click).is_ok();
     keys.key(Key::Control, Direction::Release).is_ok() && sent
-}
-
-pub fn gnome_available() -> bool {
-    false
-}
-
-pub fn gnome_shortcut_installed() -> bool {
-    false
-}
-
-pub fn install_gnome_shortcut() -> Result<(), String> {
-    Err("This is only needed on GNOME.".into())
-}
-
-pub fn remove_gnome_shortcut() -> Result<(), String> {
-    Err("This is only needed on GNOME.".into())
 }
 
 const RUN_KEY: &str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";

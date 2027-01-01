@@ -17,8 +17,7 @@ use crate::{ai, apps, bookmarks, calc, daemon, emoji, files, platform, screens, 
 use actions::{Action, Do, Which};
 use eframe::egui::{self, Event, Key, Vec2};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The window system may answer late or change the scale on another screen, so the
@@ -35,8 +34,29 @@ fn start_height(s: &Settings) -> f32 {
     }
 }
 
-/// Open the launcher, or draw it into `picture` and exit.
-pub fn run(picture: Option<PathBuf>) -> Result<(), String> {
+/// What the launcher opens with.
+pub enum Start {
+    Home,
+    /// Something with a shortcut, by its key.
+    Item(String),
+    /// A shortcut that did not work, and why.
+    Problem(String),
+    /// Draw into this file and exit.
+    Picture(PathBuf),
+}
+
+/// What another ForgeBar process asks of this window.
+enum Asked {
+    Close,
+    Open(String),
+}
+
+/// Open the launcher.
+pub fn run(start: Start) -> Result<(), String> {
+    let (start, picture) = match start {
+        Start::Picture(path) => (Start::Home, Some(path)),
+        other => (other, None),
+    };
     let settings = Settings::load();
     let shot = picture.is_some();
     let mut window = egui::ViewportBuilder::default()
@@ -65,7 +85,7 @@ pub fn run(picture: Option<PathBuf>) -> Result<(), String> {
         *found.borrow_mut() = Some(s);
         window
     }));
-    eframe::run_native(crate::APP_NAME, native, Box::new(move |cc| Ok(Box::new(Launcher::new(cc, settings, picture, screen.take())) as Box<dyn eframe::App>))).map_err(|e| e.to_string())
+    eframe::run_native(crate::APP_NAME, native, Box::new(move |cc| Ok(Box::new(Launcher::new(cc, settings, start, picture, screen.take())) as Box<dyn eframe::App>))).map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------- views
@@ -293,7 +313,9 @@ pub struct Launcher {
     files_slot: Option<Slot<Vec<String>>>,
     rates_slot: Option<Slot<Result<calc::Rates, String>>>,
     answer_slot: Option<Slot<Result<String, String>>>,
-    asked_to_close: Arc<AtomicBool>,
+    asked: mpsc::Receiver<Asked>,
+    /// The item whose shortcut led to the view on screen.
+    opened_for: Option<String>,
 
     picture: Option<Picture>,
     frames: u32,
@@ -313,7 +335,7 @@ pub struct Launcher {
 }
 
 impl Launcher {
-    fn new(cc: &eframe::CreationContext<'_>, settings: Settings, picture: Option<PathBuf>, screen: Option<screens::Screen>) -> Launcher {
+    fn new(cc: &eframe::CreationContext<'_>, settings: Settings, start: Start, picture: Option<PathBuf>, screen: Option<screens::Screen>) -> Launcher {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         ui::setup_fonts(&cc.egui_ctx);
         let shot = picture.is_some();
@@ -332,14 +354,16 @@ impl Launcher {
         }
         ui::setup_style(&cc.egui_ctx, &pal);
 
-        let asked_to_close = Arc::new(AtomicBool::new(false));
+        let (ask, asked) = mpsc::channel();
         if !shot {
-            let (flag, ctx) = (asked_to_close.clone(), cc.egui_ctx.clone());
-            let _ = crate::ipc::listen(&crate::ipc::window_socket(), move |cmd, _| {
-                if cmd == "toggle" || cmd == "close" {
-                    flag.store(true, Ordering::SeqCst);
-                    ctx.request_repaint();
-                }
+            let ctx = cc.egui_ctx.clone();
+            let _ = crate::ipc::listen(&crate::ipc::window_socket(), move |cmd, payload| {
+                let _ = match cmd {
+                    "toggle" | "close" => ask.send(Asked::Close),
+                    "open" => ask.send(Asked::Open(payload.into())),
+                    _ => return "unknown".into(),
+                };
+                ctx.request_repaint();
                 "ok".into()
             });
         }
@@ -382,7 +406,8 @@ impl Launcher {
             files_slot: Some(files_slot),
             rates_slot: None,
             answer_slot: None,
-            asked_to_close,
+            asked,
+            opened_for: None,
             picture: picture.map(|path| Picture { path, asked: false }),
             frames: 0,
             started: Instant::now(),
@@ -412,7 +437,33 @@ impl Launcher {
         } else if !l.settings.first_run_done {
             l.first_run();
         }
+        match start {
+            Start::Item(key) => l.open_by_key(&cc.egui_ctx, key),
+            Start::Problem(text) => l.say(text, false),
+            Start::Home | Start::Picture(_) => {}
+        }
         l
+    }
+
+    /// Show what a shortcut stands for. Pressing it again closes the window.
+    fn open_by_key(&mut self, ctx: &egui::Context, key: String) {
+        if self.opened_for.as_ref() == Some(&key) && !self.at_home() {
+            self.close(ctx);
+            return;
+        }
+        // Without the settings, so that tools left out of the search keep their shortcuts.
+        let item = items::all(&Settings::default(), &self.apps, &self.bookmarks).into_iter().find(|i| i.key == key).or_else(|| items::file(key.strip_prefix("file:")?));
+        let Some(item) = item else {
+            self.say(format!("{} is gone, but still has a shortcut", items::fallback_name(&key)), false);
+            return;
+        };
+        self.views.truncate(1);
+        self.view_changed();
+        self.opened_for = Some(key);
+        // The first action is opening it, with a question first where that is due.
+        if let Some(open) = self.item_actions(&item).into_iter().next() {
+            self.start(ctx, open);
+        }
     }
 
     /// Start with the computer, get into the app menu, and explain how it works.
@@ -534,28 +585,16 @@ impl Launcher {
 
     fn open_item(&mut self, ctx: &egui::Context, item: &Item) {
         self.usage.visit(&item.key);
-        match &item.kind {
-            Kind::Tool(tool) => self.use_tool(ctx, *tool),
-            Kind::App(place) => {
-                let result = self.apps.get(*place).map_or(Err("This app is gone".into()), apps::launch);
-                self.finish(ctx, result);
+        match (items::open_directly(item, &self.apps, &self.bookmarks), &item.kind) {
+            (Some(opened), _) => self.finish(ctx, opened),
+            (None, Kind::Tool(tool)) => self.use_tool(ctx, *tool),
+            (None, Kind::Bookmark(id)) => {
+                if let Some(bookmark) = self.bookmarks.get(*id).cloned() {
+                    self.show(View::Fill { bookmark, typed: String::new() });
+                }
             }
-            Kind::Panel(id) => self.finish(ctx, platform::open_settings_panel(id)),
-            Kind::Bookmark(id) => match self.bookmarks.get(*id).cloned() {
-                Some(b) if b.content.asks() => self.show(View::Fill { bookmark: b, typed: String::new() }),
-                Some(b) => self.open_bookmark(ctx, &b, ""),
-                None => self.say("This bookmark is gone", false),
-            },
-            Kind::File(path) => self.finish(ctx, platform::open(path)),
+            (None, _) => {}
         }
-    }
-
-    fn open_bookmark(&mut self, ctx: &egui::Context, bookmark: &Entry<Bookmark>, typed: &str) {
-        let opened = platform::open(&bookmark.content.target(typed, &clipboard::latest()));
-        if opened.is_ok() {
-            Shelf::<Bookmark>::update(|s| s.count_use(bookmark.id));
-        }
-        self.finish(ctx, opened);
     }
 
     /// Do what an action says, after asking when it cannot be undone.
@@ -647,8 +686,8 @@ impl Launcher {
             Do::Save => self.save_form(),
             Do::Fill => {
                 if let View::Fill { bookmark, typed } = self.view() {
-                    let (bookmark, typed) = (bookmark.clone(), typed.clone());
-                    self.open_bookmark(ctx, &bookmark, &typed);
+                    let opened = bookmark.open(typed);
+                    self.finish(ctx, opened);
                 }
             }
             Do::Ask(question) => {
@@ -656,6 +695,11 @@ impl Launcher {
                     self.show(View::Ask { typed: String::new() });
                 }
                 self.ask(question);
+            }
+            Do::Shortcut(key) => {
+                let args = ["--settings", "--shortcut", &key].map(String::from);
+                let started = platform::spawn_detached(&platform::self_exe(), &args);
+                self.finish(ctx, started.map_err(|e| e.to_string()));
             }
             Do::NewChat => {
                 self.chat = ai::Chat::default();
@@ -945,8 +989,11 @@ impl eframe::App for Launcher {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frames += 1;
         self.collect(ctx);
-        if self.asked_to_close.swap(false, Ordering::SeqCst) {
-            self.close(ctx);
+        while let Ok(asked) = self.asked.try_recv() {
+            match asked {
+                Asked::Close => self.close(ctx),
+                Asked::Open(key) => self.open_by_key(ctx, key),
+            }
         }
         match &mut self.picture {
             Some(p) => ui::save_picture(ctx, &p.path, self.frames, &mut p.asked),

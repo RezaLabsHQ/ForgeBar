@@ -80,6 +80,19 @@ fn pointer() -> Option<(i16, i16)> {
     Some((p.root_x, p.root_y))
 }
 
+/// Whether the Super key is down. The window library does not say.
+pub fn system_key_held() -> bool {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ConnectionExt, KeyButMask};
+    let held = || {
+        let (conn, screen) = x11rb::connect(None).ok()?;
+        let root = conn.setup().roots.get(screen)?.root;
+        let state = conn.query_pointer(root).ok()?.reply().ok()?.mask;
+        Some(state.contains(KeyButMask::MOD4))
+    };
+    held().unwrap_or(false)
+}
+
 /// Show a file selected in the file manager.
 pub fn reveal(path: &Path) -> Result<(), String> {
     // Percent-encoded, so no path can break out of the quoted D-Bus argument.
@@ -175,77 +188,7 @@ pub fn simulate_paste() -> bool {
     false
 }
 
-// ---------- GNOME shortcut, autostart and menu entry ----------
-
-const KEYBINDING_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/forgebar/";
-
-fn parse_gsettings_list(s: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut inside = false;
-    for c in s.chars() {
-        if c == '\'' {
-            if inside {
-                out.push(std::mem::take(&mut cur));
-            }
-            inside = !inside;
-        } else if inside {
-            cur.push(c);
-        }
-    }
-    out
-}
-
-fn format_gsettings_list(items: &[String]) -> String {
-    if items.is_empty() {
-        "@as []".into()
-    } else {
-        format!("[{}]", items.iter().map(|i| format!("'{i}'")).collect::<Vec<_>>().join(", "))
-    }
-}
-
-pub fn gnome_available() -> bool {
-    run_output("gsettings", &["get", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings"]).is_some()
-}
-
-pub fn gnome_shortcut_installed() -> bool {
-    run_output("gsettings", &["get", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings"])
-        .map(|s| parse_gsettings_list(&s).iter().any(|p| p == KEYBINDING_PATH))
-        .unwrap_or(false)
-}
-
-/// Bind Alt+Space to `forgebar --toggle` in GNOME and free it from the window menu.
-pub fn install_gnome_shortcut() -> Result<(), String> {
-    let list = run_output("gsettings", &["get", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings"])
-        .ok_or("GNOME settings are not available on this desktop.")?;
-    let mut items = parse_gsettings_list(&list);
-    if !items.iter().any(|p| p == KEYBINDING_PATH) {
-        items.push(KEYBINDING_PATH.to_string());
-    }
-    let schema = format!("org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:{KEYBINDING_PATH}");
-    // Quoted: GNOME splits the command like a shell, and the path may hold spaces.
-    let cmd = format!("\"{}\" --toggle", self_exe());
-    let ok = run_ok("gsettings", &["set", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings", &format_gsettings_list(&items)])
-        && run_ok("gsettings", &["set", &schema, "name", crate::APP_NAME])
-        && run_ok("gsettings", &["set", &schema, "command", &cmd])
-        && run_ok("gsettings", &["set", &schema, "binding", "<Alt>space"]);
-    if !ok {
-        return Err("GNOME did not accept the shortcut.".into());
-    }
-    // Alt+Space opens the window menu in GNOME by default; give it to ForgeBar.
-    let wm = run_output("gsettings", &["get", "org.gnome.desktop.wm.keybindings", "activate-window-menu"]).unwrap_or_default();
-    let remaining: Vec<String> = parse_gsettings_list(&wm).into_iter().filter(|b| b.to_lowercase() != "<alt>space").collect();
-    let _ = run_ok("gsettings", &["set", "org.gnome.desktop.wm.keybindings", "activate-window-menu", &format_gsettings_list(&remaining)]);
-    Ok(())
-}
-
-pub fn remove_gnome_shortcut() -> Result<(), String> {
-    let list = run_output("gsettings", &["get", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings"])
-        .ok_or("GNOME settings are not available on this desktop.")?;
-    let items: Vec<String> = parse_gsettings_list(&list).into_iter().filter(|p| p != KEYBINDING_PATH).collect();
-    run_ok("gsettings", &["set", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings", &format_gsettings_list(&items)]);
-    Ok(())
-}
+// ---------- autostart and menu entry ----------
 
 fn autostart_file() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
@@ -412,35 +355,4 @@ pub fn clipboard_is_secret() -> Option<bool> {
         }
     }
     None
-}
-
-/// Call `on_press` for every Alt+Space (X11). Returns only when listening is impossible,
-/// for example because another program already owns the keys.
-pub fn listen_alt_space(on_press: impl FnMut()) -> Result<(), String> {
-    grab_alt_space(on_press).map_err(|e| e.to_string())
-}
-
-fn grab_alt_space(mut on_press: impl FnMut()) -> Result<(), Box<dyn std::error::Error>> {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{ConnectionExt, GrabMode, ModMask};
-    use x11rb::protocol::Event;
-    const SPACE: u32 = 0x20;
-    let (conn, screen) = x11rb::connect(None)?;
-    let setup = conn.setup();
-    let root = setup.roots.get(screen).ok_or("no X11 screen")?.root;
-    let (min, max) = (setup.min_keycode, setup.max_keycode);
-    let map = conn.get_keyboard_mapping(min, max - min + 1)?.reply()?;
-    let per_key = usize::from(map.keysyms_per_keycode).max(1);
-    let row = map.keysyms.chunks(per_key).position(|k| k.first() == Some(&SPACE)).ok_or("the keyboard has no Space key")?;
-    let code = min + u8::try_from(row)?;
-    // Caps Lock and Num Lock count as modifiers, so grab every mix of them.
-    for locks in [ModMask::default(), ModMask::LOCK, ModMask::M2, ModMask::LOCK | ModMask::M2] {
-        // `check` turns "already taken" into an error here instead of ending the process.
-        conn.grab_key(false, root, ModMask::M1 | locks, code, GrabMode::ASYNC, GrabMode::ASYNC)?.check().map_err(|_| "another program already uses these keys")?;
-    }
-    loop {
-        if let Event::KeyPress(_) = conn.wait_for_event()? {
-            on_press();
-        }
-    }
 }

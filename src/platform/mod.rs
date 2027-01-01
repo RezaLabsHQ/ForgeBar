@@ -11,6 +11,9 @@ pub mod glass;
 #[path = "linux_apps.rs"]
 mod apps;
 #[cfg(not(any(windows, target_os = "macos")))]
+#[path = "linux_keys.rs"]
+mod keys;
+#[cfg(not(any(windows, target_os = "macos")))]
 #[path = "linux.rs"]
 mod imp;
 #[cfg(target_os = "macos")]
@@ -22,6 +25,8 @@ mod imp;
 
 #[cfg(not(any(windows, target_os = "macos")))]
 pub use apps::{launch, load_apps};
+#[cfg(not(any(windows, target_os = "macos")))]
+pub use keys::listen_for_keys;
 pub use imp::*;
 
 /// Ways to end or pause the session.

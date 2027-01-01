@@ -1,10 +1,13 @@
 //! ForgeBar — a keyboard launcher for Linux, Windows and macOS by RezaLabsHQ.
 //!
 //! Process model:
-//! * `forgebar --daemon`  background helper: clipboard history, Alt+Space under X11,
-//!   file index, clipboard ownership for copy/paste actions.
+//! * `forgebar --daemon`  background helper: clipboard history, shortcuts that work
+//!   everywhere, file index, clipboard ownership for copy/paste actions.
 //! * `forgebar` / `forgebar --toggle`  opens the launcher window, or closes it if open.
-//! * `forgebar --settings`  the settings window.
+//! * `forgebar --run ITEM`  opens one item, such as `app:firefox.desktop`; this is what
+//!   shortcuts do.
+//! * `forgebar --settings`  the settings window. `--shortcut ITEM` opens it at that
+//!   item's shortcut.
 //! * `forgebar --screenshot out.png`  draws ~120 frames, saves a PNG and exits.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -18,9 +21,11 @@ mod clipboard;
 mod daemon;
 mod emoji;
 mod files;
+mod hotkey;
 mod icons;
 mod ipc;
 mod items;
+mod keys;
 mod launcher;
 mod logo;
 mod platform;
@@ -45,6 +50,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 enum Mode {
     Toggle,
+    Run(String),
     Daemon,
     Settings,
     Screenshot(PathBuf),
@@ -55,6 +61,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut mode = Mode::Toggle;
     let mut screenshot_settings = false;
+    let mut shortcut_for: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -64,13 +71,16 @@ fn main() {
             "--quit" => mode = Mode::Quit,
             "--screenshot-settings" => screenshot_settings = true,
             "--screenshot" => {
-                if let Some(p) = args.get(i + 1) {
-                    mode = Mode::Screenshot(PathBuf::from(p));
-                    i += 1;
-                } else {
-                    eprintln!("--screenshot needs a file name");
-                    std::process::exit(2);
-                }
+                mode = Mode::Screenshot(PathBuf::from(value(&args, i, "a file name")));
+                i += 1;
+            }
+            "--run" => {
+                mode = Mode::Run(value(&args, i, "an item, such as app:firefox.desktop"));
+                i += 1;
+            }
+            "--shortcut" => {
+                shortcut_for = Some(value(&args, i, "an item, such as app:firefox.desktop"));
+                i += 1;
             }
             "--version" | "-V" => {
                 println!("{APP_NAME} {VERSION} by {PUBLISHER}");
@@ -79,8 +89,9 @@ fn main() {
             "--help" | "-h" => {
                 println!(
                     "{APP_NAME} {VERSION} by {PUBLISHER}\n\n\
-                     Usage: forgebar [--toggle | --daemon | --settings | --quit | --screenshot FILE.png]\n\n\
-                     Bind `forgebar --toggle` to Alt+Space (Settings can do this for GNOME)."
+                     Usage: forgebar [--toggle | --run ITEM | --settings | --daemon | --quit | --screenshot FILE.png]\n\n\
+                     Choose the keys that open it in Settings > Shortcuts. Where your desktop keeps\n\
+                     keys to itself, bind `forgebar --toggle` or `forgebar --run ITEM` there."
                 );
                 return;
             }
@@ -103,18 +114,19 @@ fn main() {
         }
         Mode::Settings => {
             // One settings window, as Mac apps have: bring an open one to the front.
-            if cfg!(target_os = "macos") && ipc::send(&ipc::settings_socket(), "show").is_ok() {
+            let show = format!("show\n{}", shortcut_for.as_deref().unwrap_or_default());
+            if cfg!(target_os = "macos") && ipc::send(&ipc::settings_socket(), &show).is_ok() {
                 return;
             }
-            if let Err(e) = settings_ui::run(None) {
+            if let Err(e) = settings_ui::run(None, shortcut_for) {
                 eprintln!("settings window failed: {e}");
             }
         }
         Mode::Screenshot(path) => {
             let result = if screenshot_settings {
-                settings_ui::run(Some(path))
+                settings_ui::run(Some(path), shortcut_for)
             } else {
-                launcher::run(Some(path))
+                launcher::run(launcher::Start::Picture(path))
             };
             if let Err(e) = result {
                 eprintln!("screenshot failed: {e}");
@@ -127,10 +139,38 @@ fn main() {
                 return;
             }
             daemon::ensure_running();
-            if let Err(e) = launcher::run(None) {
-                eprintln!("launcher failed: {e}");
-                std::process::exit(1);
-            }
+            open_launcher(launcher::Start::Home);
         }
+        Mode::Run(item) => run_item(item),
     }
+}
+
+/// The word after option number `i`.
+fn value(args: &[String], i: usize, what: &str) -> String {
+    args.get(i + 1).cloned().unwrap_or_else(|| {
+        eprintln!("{} needs {what}", args[i]);
+        std::process::exit(2);
+    })
+}
+
+fn open_launcher(start: launcher::Start) {
+    if let Err(e) = launcher::run(start) {
+        eprintln!("launcher failed: {e}");
+        std::process::exit(1);
+    }
+}
+
+/// What a shortcut does: open the item, with the launcher only when it is needed.
+fn run_item(item: String) {
+    // An open launcher does it itself, and shows what it did.
+    if ipc::send(&ipc::window_socket(), &format!("open\n{item}")).is_ok() {
+        return;
+    }
+    let start = match items::run_directly(&item) {
+        Ok(true) => return,
+        Ok(false) => launcher::Start::Item(item),
+        Err(problem) => launcher::Start::Problem(problem),
+    };
+    daemon::ensure_running();
+    open_launcher(start);
 }

@@ -49,6 +49,15 @@ impl Bookmark {
     }
 }
 
+impl Entry<Bookmark> {
+    /// Open it with what was typed, and count that.
+    pub fn open(&self, typed: &str) -> Result<(), String> {
+        crate::platform::open(&self.content.target(typed, &crate::clipboard::latest()))?;
+        Shelf::<Bookmark>::update(|s| s.count_use(self.id));
+        Ok(())
+    }
+}
+
 /// Percent-encode everything except the characters RFC 3986 calls unreserved.
 pub fn escape(text: &str) -> String {
     text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()

@@ -172,6 +172,53 @@ pub fn all(settings: &Settings, found: &[apps::App], bookmarks: &Shelf<Bookmark>
     tools(settings).chain(bookmarks).chain(found.iter().enumerate().map(|(i, a)| app(i, a))).chain(panels()).collect()
 }
 
+/// Everything there is, for a process that has nothing loaded yet. Takes tens of milliseconds.
+pub fn everything(settings: &Settings) -> Vec<Item> {
+    all(settings, &apps::load_apps(), &Shelf::load())
+}
+
+/// A name for an item that is not there now, such as an app that was removed.
+pub fn fallback_name(key: &str) -> String {
+    let (kind, rest) = key.split_once(':').unwrap_or(("", key));
+    match kind {
+        "file" => std::path::Path::new(rest).file_name().map_or_else(|| rest.into(), |n| n.to_string_lossy().into()),
+        "tool" => TOOLS.iter().find(|t| t.id == rest).map_or_else(|| rest.into(), |t| t.name.into()),
+        "bookmark" => "A bookmark that is gone".into(),
+        _ => rest.trim_end_matches(".desktop").into(),
+    }
+}
+
+/// Open an item that needs no window of ours. None when it does need one: most tools, and
+/// bookmarks that ask for text first.
+pub fn open_directly(item: &Item, found: &[apps::App], bookmarks: &Shelf<Bookmark>) -> Option<Result<(), String>> {
+    match &item.kind {
+        Kind::Tool(Tool::Settings) => Some(platform::spawn_detached(&platform::self_exe(), &["--settings".to_string()]).map_err(|e| e.to_string())),
+        Kind::Tool(_) => None,
+        Kind::App(place) => Some(found.get(*place).map_or(Err("This app is gone".into()), apps::launch)),
+        Kind::Panel(id) => Some(platform::open_settings_panel(id)),
+        Kind::Bookmark(id) => match bookmarks.get(*id) {
+            Some(b) if b.content.asks() => None,
+            Some(b) => Some(b.open("")),
+            None => Some(Err("This bookmark is gone".into())),
+        },
+        Kind::File(path) => Some(platform::open(path)),
+    }
+}
+
+/// Do what a shortcut for `key` stands for. Ok(false) when the launcher has to open for it.
+pub fn run_directly(key: &str) -> Result<bool, String> {
+    let (found, bookmarks) = (apps::load_apps(), Shelf::load());
+    let item = match key.strip_prefix("file:") {
+        Some(path) => file(path),
+        None => all(&Settings::default(), &found, &bookmarks).into_iter().find(|i| i.key == key),
+    };
+    let item = item.ok_or_else(|| format!("{} is gone, but still has a shortcut", fallback_name(key)))?;
+    let Some(opened) = open_directly(&item, &found, &bookmarks) else { return Ok(false) };
+    opened?;
+    crate::usage::Usage::load().visit(key);
+    Ok(true)
+}
+
 /// The item for a file someone opened before, if it is still there.
 pub fn file(path: &str) -> Option<Item> {
     let p = std::path::Path::new(path);
@@ -202,6 +249,12 @@ mod tests {
             assert_eq!(crate::search::find(typed, &items, |_| 0.0).first().map(|i| i.name.as_str()), Some(want), "{typed}");
         }
         assert!(crate::search::find("quit", &items, |_| 0.0).iter().all(|i| i.kind != Kind::Tool(Tool::Quit)));
+    }
+
+    #[test]
+    fn a_shortcut_without_its_item_still_has_a_name() {
+        let names = ["app:org.gnome.Files.desktop", "file:/home/me/My notes.txt", "tool:clipboard", "odd"].map(fallback_name);
+        assert_eq!(names, ["org.gnome.Files", "My notes.txt", "Clipboard", "odd"]);
     }
 
     #[test]

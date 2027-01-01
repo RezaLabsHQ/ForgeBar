@@ -1,5 +1,7 @@
 //! The settings window.
 
+mod shortcuts;
+
 use crate::platform::glass::Glass;
 use crate::settings::{Corners, Density, ScreenChoice, Settings, Spot, ThemeChoice};
 use crate::theme::{self, Palette};
@@ -14,6 +16,7 @@ pub const SETTINGS_H: f32 = 600.0;
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
     General,
+    Shortcuts,
     Appearance,
     Features,
     Ai,
@@ -21,8 +24,9 @@ enum Tab {
     About,
 }
 
-const TABS: [(Tab, &str, &str); 6] = [
+const TABS: [(Tab, &str, &str); 7] = [
     (Tab::General, "sliders-horizontal", "General"),
+    (Tab::Shortcuts, "keyboard", "Shortcuts"),
     (Tab::Appearance, "palette", "Appearance"),
     (Tab::Features, "blocks", "Features"),
     (Tab::Ai, "message-square", "AI"),
@@ -33,7 +37,8 @@ const TABS: [(Tab, &str, &str); 6] = [
 /// Days the clipboard list can keep things.
 const KEEP: [(u32, &str); 5] = [(1, "1 day"), (7, "1 week"), (30, "1 month"), (90, "3 months"), (365, "1 year")];
 
-pub fn run(screenshot: Option<PathBuf>) -> Result<(), String> {
+/// Open the window, at the shortcut of an item if one is given.
+pub fn run(screenshot: Option<PathBuf>, shortcut_for: Option<String>) -> Result<(), String> {
     let mut vb = egui::ViewportBuilder::default()
         .with_title(format!("{} Settings", crate::APP_NAME))
         .with_app_id(format!("{}-settings", crate::APP_ID))
@@ -51,7 +56,7 @@ pub fn run(screenshot: Option<PathBuf>) -> Result<(), String> {
     eframe::run_native(
         "forgebar-settings",
         ui::native_options(vb, true),
-        Box::new(move |cc| Ok(Box::new(SettingsApp::new(cc, screenshot)) as Box<dyn eframe::App>)),
+        Box::new(move |cc| Ok(Box::new(SettingsApp::new(cc, screenshot, shortcut_for)) as Box<dyn eframe::App>)),
     )
     .map_err(|e| e.to_string())
 }
@@ -104,8 +109,9 @@ struct SettingsApp {
     had_focus: bool,
     tab: Tab,
     status: String,
-    gnome: bool,
-    gnome_installed: bool,
+    keys: shortcuts::KeyState,
+    /// Items another ForgeBar process asks to set a shortcut for.
+    wanted: mpsc::Receiver<String>,
     autostart: bool,
     new_root: String,
     key_input: String,
@@ -118,15 +124,15 @@ struct SettingsApp {
 }
 
 impl SettingsApp {
-    fn new(cc: &eframe::CreationContext<'_>, shot: Option<PathBuf>) -> SettingsApp {
+    fn new(cc: &eframe::CreationContext<'_>, shot: Option<PathBuf>, shortcut_for: Option<String>) -> SettingsApp {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         ui::setup_fonts(&cc.egui_ctx);
         let s = Settings::load();
         let glass = Glass::new(cc, shot.is_none(), s.is_dark(), None);
-        let gnome = platform::gnome_available();
         // Checks only: open a screenshot run on a given page.
         let wanted = std::env::var("FORGEBAR_SHOT_TAB").ok().filter(|_| shot.is_some());
         let tab = TABS.iter().find(|(_, _, n)| Some(*n) == wanted.as_deref()).map(|(t, _, _)| *t).unwrap_or(Tab::General);
+        let (ask, wanted) = mpsc::channel::<String>();
         let mut app = SettingsApp {
             pal: Palette::for_settings(&s, glass.active),
             glass,
@@ -134,8 +140,8 @@ impl SettingsApp {
             had_focus: false,
             tab,
             status: String::new(),
-            gnome,
-            gnome_installed: gnome && platform::gnome_shortcut_installed(),
+            keys: shortcuts::KeyState::new(&cc.egui_ctx, &s, shot.is_some()),
+            wanted,
             autostart: platform::launch_at_login_enabled(),
             new_root: String::new(),
             key_input: String::new(),
@@ -148,12 +154,20 @@ impl SettingsApp {
             s,
         };
         app.restyle(&cc.egui_ctx);
+        if let Some(item) = shortcut_for {
+            let _ = ask.send(item);
+        }
         #[cfg(target_os = "macos")]
         if app.shot.is_none() {
-            let _ = crate::ipc::listen(&crate::ipc::settings_socket(), |cmd, _| {
+            let ctx = cc.egui_ctx.clone();
+            let _ = crate::ipc::listen(&crate::ipc::settings_socket(), move |cmd, item| {
                 if cmd == "close" {
                     // Every change is already saved.
                     std::process::exit(0);
+                }
+                if !item.is_empty() {
+                    let _ = ask.send(item.into());
+                    ctx.request_repaint();
                 }
                 platform::bring_to_front();
                 "ok".into()
@@ -242,7 +256,7 @@ impl SettingsApp {
         let mut at_login = self.autostart;
         let mut changed_login = false;
         self.group(ui, "Startup", |ui| {
-            self.row(ui, "Launch at login", "Starts the helper when you sign in, so the hotkey and clipboard always work", 40.0, |ui| {
+            self.row(ui, "Launch at login", "Starts the helper when you sign in, so shortcuts and the clipboard always work", 40.0, |ui| {
                 changed_login = ui::toggle(ui, &mut at_login, "Launch at login", &pal);
             });
         });
@@ -259,48 +273,6 @@ impl SettingsApp {
         }
 
         self.placement(ui);
-
-        let (gnome, installed) = (self.gnome, self.gnome_installed);
-        let mut install = false;
-        let mut remove = false;
-        let help = if gnome {
-            "GNOME on Wayland keeps keys for itself, so ForgeBar adds a GNOME shortcut. It replaces GNOME's own Alt+Space window menu."
-        } else if cfg!(any(windows, target_os = "macos")) {
-            "Works everywhere while the helper runs"
-        } else {
-            "On X11 the helper listens for the keys itself. On other Wayland desktops, bind the command \"forgebar --toggle\" to a key in your desktop's keyboard settings."
-        };
-        self.group(ui, "Hotkey", |ui| {
-            self.row(ui, "Open ForgeBar", help, 260.0, |ui| {
-                if gnome && installed {
-                    remove = ui.button("Remove").clicked();
-                    ui.label(RichText::new("Active").color(pal.green));
-                } else if gnome {
-                    install = ui.button("Set up Alt+Space").clicked();
-                }
-                let (r, _) = ui.allocate_exact_size(Vec2::new(88.0, 20.0), Sense::hover());
-                let alt = if cfg!(target_os = "macos") { "⌥" } else { "Alt" };
-                ui::keycaps(ui, ui.painter(), r.right_center(), &[alt.to_string(), "Space".to_string()], &pal, false);
-            });
-        });
-        if install {
-            match platform::install_gnome_shortcut() {
-                Ok(()) => {
-                    self.gnome_installed = true;
-                    self.status = "Alt+Space now opens ForgeBar".to_string();
-                }
-                Err(e) => self.status = format!("Could not set the shortcut: {e}"),
-            }
-        }
-        if remove {
-            match platform::remove_gnome_shortcut() {
-                Ok(()) => {
-                    self.gnome_installed = false;
-                    self.status = "The Alt+Space shortcut was removed".to_string();
-                }
-                Err(e) => self.status = format!("Could not remove the shortcut: {e}"),
-            }
-        }
 
         let mut compact = self.s.compact_mode;
         let mut add_menu = false;
@@ -751,6 +723,10 @@ fn preview(ui: &egui::Ui, r: Rect, pal: &Palette) {
 }
 
 impl eframe::App for SettingsApp {
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.keys_exit();
+    }
+
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0, 0.0, 0.0, 0.0]
     }
@@ -758,6 +734,11 @@ impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frames += 1;
         self.poll_key_events();
+        self.poll_keys(ctx);
+        while let Ok(item) = self.wanted.try_recv() {
+            self.tab = Tab::Shortcuts;
+            self.record(&item);
+        }
         if cfg!(target_os = "macos") {
             for (key, what) in [(Key::W, egui::ViewportCommand::Close), (Key::M, egui::ViewportCommand::Minimized(true))] {
                 if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key)) {
@@ -805,18 +786,23 @@ impl eframe::App for SettingsApp {
                     if resp.clicked() {
                         self.tab = tab;
                         self.status.clear();
+                        self.keys.undo = None;
                     }
                 }
             });
 
         if !self.status.is_empty() {
             let msg = self.status.clone();
+            let mut undo = false;
             egui::TopBottomPanel::bottom("status")
                 .show_separator_line(false)
                 .frame(egui::Frame::default().fill(page).inner_margin(egui::Margin::symmetric(24, 12)))
                 .show(ctx, |ui| {
-                    ui.add(egui::Label::new(RichText::new(msg).color(pal.text2())).wrap());
+                    undo = shortcuts::status_line(ui, &msg, self.keys.undo.is_some(), &pal);
                 });
+            if undo {
+                self.undo_shortcuts();
+            }
         }
 
         egui::CentralPanel::default().frame(egui::Frame::default().fill(page)).show(ctx, |ui| {
@@ -827,6 +813,7 @@ impl eframe::App for SettingsApp {
                     ui.label(RichText::new(title).font(ui::medium(20.0)).color(pal.text()));
                     match self.tab {
                         Tab::General => self.general(ui),
+                        Tab::Shortcuts => self.shortcuts(ui),
                         Tab::Appearance => self.appearance(ui),
                         Tab::Features => self.features(ui),
                         Tab::Ai => self.ai(ui),

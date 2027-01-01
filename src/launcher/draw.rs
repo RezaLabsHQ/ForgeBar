@@ -5,6 +5,7 @@ use super::rows::{Line, Row, What};
 use super::{Launcher, List, View};
 use crate::calc::Sum;
 use crate::clipboard::{parse_color, Sort};
+use crate::hotkey::Combo;
 use crate::items::Icon;
 use crate::theme::{self, Palette};
 use crate::ui;
@@ -14,13 +15,15 @@ use std::path::PathBuf;
 const EDGE: f32 = 20.0;
 const ICON: f32 = 22.0;
 
-const OPENING: &str = if cfg!(windows) {
-    "Press Alt+Space. This works while the helper runs; Settings > General can start it with your computer."
-} else if cfg!(target_os = "macos") {
-    "Press ⌥ Space (Option and Space). This works while the helper runs; Settings > General can start it with your Mac."
-} else {
-    "Press Alt+Space. On GNOME, turn this on once in Settings > General. On other Wayland desktops, bind the command forgebar --toggle to a key."
-};
+/// How to open ForgeBar, with the keys chosen in the settings.
+fn opening(keys: Option<Combo>) -> String {
+    let start = match keys {
+        Some(keys) => format!("Press {}.", keys.text()),
+        None => "Choose keys for it in Settings > Shortcuts.".into(),
+    };
+    let desktop = if cfg!(any(windows, target_os = "macos")) { "" } else { " GNOME asks to turn them on there once." };
+    format!("{start} This works while the helper runs; Settings > General can start it with your computer. Other keys, and keys for your apps, are in Settings > Shortcuts.{desktop}")
+}
 const PASTING: &str = if cfg!(windows) {
     "Enter types Ctrl+V for you in the app you were using."
 } else if cfg!(target_os = "macos") {
@@ -209,7 +212,10 @@ impl Launcher {
                                 let name = ui::galley(ui, &row.name, ui::font(10.0), pal.text3(), cell.width() - 12.0);
                                 ui.painter().galley(Pos2::new(cell.center().x - name.size().x / 2.0, cell.bottom() - 20.0), name, pal.text3());
                             }
-                            _ => draw_row(ui, cell, row, &pal, &mut self.icons),
+                            _ => {
+                                let keys = if let What::Item(item) = &row.what { self.settings.shortcuts.get(&item.key) } else { None };
+                                draw_row(ui, cell, row, keys, &pal, &mut self.icons);
+                            }
                         }
                     }
                 }
@@ -322,11 +328,13 @@ impl Launcher {
 
     fn draw_help(&self, ui: &mut Ui, area: Rect) {
         let pal = self.pal;
+        let opening = opening(self.settings.shortcuts.get(crate::hotkey::OPEN));
         let topics = [
-            ("Open it", OPENING),
+            ("Open it", opening.as_str()),
             ("Find things", "Type part of a name to find apps, tools, bookmarks, system settings and files. What you use often moves up."),
             ("Calculate", "Type a sum or a conversion, such as 20% of 80, 10 km in miles or 100 usd to eur."),
             ("Do more", if cfg!(target_os = "macos") { "Return does the main thing. Tab or ⌘K shows what else you can do. Escape goes back." } else { "Enter does the main thing. Tab or Ctrl+K shows what else you can do. Escape goes back." }),
+            ("Open apps without searching", "Choose an app, press Tab and pick \"Set a shortcut\". Its keys then work from anywhere."),
             ("Paste", PASTING),
             ("Clipboard", "Everything you copy is kept on this computer. Settings > Features says for how long, or turns it off."),
             ("Snippets and bookmarks", "Save text and links you use again and again. A bookmark with {query} in it asks for text first."),
@@ -472,7 +480,7 @@ fn hint_button(ui: &Ui, x: &mut f32, bar: Rect, keys: &[String], name: &str, mai
     response.clicked()
 }
 
-fn draw_row(ui: &Ui, area: Rect, row: &Row, pal: &Palette, icons: &mut crate::apps::IconFinder) {
+fn draw_row(ui: &Ui, area: Rect, row: &Row, keys: Option<Combo>, pal: &Palette, icons: &mut crate::apps::IconFinder) {
     let y = area.center().y;
     let icon = Rect::from_center_size(Pos2::new(area.left() + theme::ROW_PAD + ICON / 2.0, y), Vec2::splat(ICON));
     let color = if let What::Copied(e) = &row.what { parse_color(&e.content.text) } else { None };
@@ -481,7 +489,11 @@ fn draw_row(ui: &Ui, area: Rect, row: &Row, pal: &Palette, icons: &mut crate::ap
         None => ui::icon(ui, ui.painter(), icon, &row.icon, pal, icons),
     }
     let right = area.right() - theme::ROW_PAD;
-    let label = ui::text_right(ui, ui.painter(), Pos2::new(right, y), &row.label, theme::FONT_SM, pal.text3(), 160.0);
+    // Its own keys say more than what kind of thing it is.
+    let label = match keys {
+        Some(keys) => ui::keycaps(ui, ui.painter(), Pos2::new(right, y), &keys.labels(), pal, false),
+        None => ui::text_right(ui, ui.painter(), Pos2::new(right, y), &row.label, theme::FONT_SM, pal.text3(), 160.0),
+    };
     let left = icon.right() + 12.0;
     let room = right - label - 16.0 - left;
     let share = if row.detail.is_empty() { 1.0 } else { 0.65 };

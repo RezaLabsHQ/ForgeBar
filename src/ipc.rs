@@ -33,8 +33,13 @@ pub fn daemon_socket() -> PathBuf {
 }
 
 pub fn send(path: &Path, msg: &str) -> std::io::Result<String> {
+    send_patiently(path, msg, Duration::from_millis(1500))
+}
+
+/// Like `send`, for questions whose answer takes up to `patience`.
+pub fn send_patiently(path: &Path, msg: &str, patience: Duration) -> std::io::Result<String> {
     let mut s = UnixStream::connect(path)?;
-    s.set_read_timeout(Some(Duration::from_millis(1500)))?;
+    s.set_read_timeout(Some(patience))?;
     s.set_write_timeout(Some(Duration::from_millis(1500)))?;
     s.write_all(msg.as_bytes())?;
     s.shutdown(std::net::Shutdown::Write)?;

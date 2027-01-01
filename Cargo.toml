@@ -27,6 +27,7 @@ nucleo-matcher = "0.3"
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 x11rb = { version = "0.13", features = ["randr", "resource_manager"] }
 raw-window-handle = "0.6"
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(windows)'.dependencies]
 global-hotkey = "0.6"
@@ -37,6 +38,7 @@ opener = "0.9"
 uds_windows = "1.2"
 window-vibrancy = "0.9"
 winit = { version = "0.30", default-features = false }
+winsafe = { version = "0.0.29", features = ["dwm", "user"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = "0.3"

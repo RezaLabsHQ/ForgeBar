@@ -1,3 +1,4 @@
+use crate::hotkey::Shortcuts;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -103,6 +104,8 @@ pub struct Settings {
     pub aliases: HashMap<String, String>,
     pub pinned_emoji: Vec<String>,
     pub ai: AiSettings,
+    /// Keys that work everywhere, by what they open.
+    pub shortcuts: Shortcuts,
     pub screen: ScreenChoice,
     pub spot: Spot,
     /// For `Spot::Dragged`: points from the screen's top left corner.
@@ -126,6 +129,7 @@ impl Default for Settings {
             aliases: HashMap::new(),
             pinned_emoji: Vec::new(),
             ai: AiSettings::default(),
+            shortcuts: Shortcuts::default(),
             screen: ScreenChoice::InUse,
             spot: Spot::Upper,
             dragged_to: None,
@@ -164,6 +168,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hotkey;
 
     #[test]
     fn settings_from_older_versions_still_load() {
@@ -171,6 +176,7 @@ mod tests {
         let s: Settings = serde_json::from_str(old).unwrap();
         assert!(s.theme == ThemeChoice::Light && s.compact_mode && s.look == Look::default());
         assert!(s.screen == ScreenChoice::InUse && s.spot == Spot::Upper);
+        assert!(s.shortcuts.get(hotkey::OPEN).is_some(), "Alt+Space keeps opening it");
         assert_eq!((s.ai.api_key.as_str(), s.ai.key_in_keychain), ("k", false));
     }
 }
