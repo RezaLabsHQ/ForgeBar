@@ -9,7 +9,7 @@ use crate::items::{self, Icon, Item, Kind};
 use crate::search::{self, name_order};
 use crate::shelf::Entry;
 use crate::snippets::Snippet;
-use crate::{files, theme, ui};
+use crate::{files, platform, theme, ui};
 use eframe::egui;
 use std::ops::Range;
 
@@ -283,7 +283,14 @@ impl super::Launcher {
         }
         let found = files::search(&self.files, typed, files::MOST_RESULTS);
         let rows = found.iter().filter_map(|path| items::file(path)).map(|i| Row::from(&i));
-        (vec![group("Best matches", rows)], if self.files_ready { "No file with that name" } else { "Reading your folders…" })
+        let empty = if !self.files_ready {
+            "Reading your folders…"
+        } else if found.is_empty() && self.settings.file_search_roots.is_empty() && !platform::reads_every_folder() {
+            "No file with that name. Desktop, Documents and Downloads are left out until you allow Full Disk Access in Settings > General."
+        } else {
+            "No file with that name"
+        };
+        (vec![group("Best matches", rows)], empty)
     }
 
     pub(super) fn line_height(&self) -> f32 {

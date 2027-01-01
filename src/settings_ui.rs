@@ -112,6 +112,8 @@ struct SettingsApp {
     screens: Vec<Screen>,
     /// What this desktop lets us do with windows.
     support: Support,
+    /// What the system lets people allow us. Empty where there is no such thing.
+    permissions: Vec<platform::Permission>,
     had_focus: bool,
     tab: Tab,
     status: String,
@@ -144,6 +146,7 @@ impl SettingsApp {
             glass,
             screens: platform::screens(),
             support: platform::arranging(),
+            permissions: platform::permissions(),
             had_focus: false,
             tab,
             status: String::new(),
@@ -277,6 +280,20 @@ impl SettingsApp {
                 }
                 Err(e) => self.status = format!("Could not change startup: {e}"),
             }
+        }
+
+        if !self.permissions.is_empty() {
+            self.group(ui, "Permissions", |ui| {
+                for p in &self.permissions {
+                    self.row(ui, p.name, p.help, 120.0, |ui| {
+                        if p.given {
+                            ui.label(RichText::new("Allowed").color(pal.text2()));
+                        } else if ui.button("Allow").on_hover_text("Opens System Settings").clicked() {
+                            (p.ask)();
+                        }
+                    });
+                }
+            });
         }
 
         self.placement(ui);
@@ -740,6 +757,7 @@ impl eframe::App for SettingsApp {
         if focus && !self.had_focus {
             self.screens = platform::screens();
             self.support = platform::arranging();
+            self.permissions = platform::permissions();
         }
         self.had_focus = focus;
         while let Ok(item) = self.wanted.try_recv() {

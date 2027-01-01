@@ -213,11 +213,49 @@ pub fn system_is_asking() -> bool {
     front.is_some_and(|id| id.to_string() == "com.apple.UserNotificationCenter")
 }
 
-/// Folders File Search leaves out: data that belongs to apps. Reading it finds nothing
-/// useful, and makes macOS ask for access to Photos, Music and other apps.
+/// Folders File Search leaves out. Data that belongs to apps, because reading it finds
+/// nothing useful and makes macOS ask for access to Photos, Music and other apps. And the
+/// folders macOS asks about one by one, until a single permission covers them all. A folder
+/// that was added in the settings is always read: that is a request of its own.
 pub fn keep_out_of_index(dir: &Path) -> bool {
+    belongs_to_apps(dir) || (is_guarded(dir) && !reads_every_folder())
+}
+
+fn in_home(dir: &Path, folders: &[&str]) -> bool {
+    dir.strip_prefix(crate::store::home_dir()).is_ok_and(|p| folders.iter().any(|f| p == Path::new(f)))
+}
+
+fn belongs_to_apps(dir: &Path) -> bool {
     let library = dir.extension().is_some_and(|e| ["photoslibrary", "musiclibrary", "tvlibrary"].iter().any(|l| e == *l));
-    library || dir.strip_prefix(crate::store::home_dir()).is_ok_and(|p| ["Library", "Music/Music", "Music/iTunes", "Movies/TV"].iter().any(|s| p == Path::new(s)))
+    library || in_home(dir, &["Library", "Music/Music", "Music/iTunes", "Movies/TV"])
+}
+
+/// Each of these has a permission of its own.
+fn is_guarded(dir: &Path) -> bool {
+    in_home(dir, &["Desktop", "Documents", "Downloads"])
+}
+
+/// Whether ForgeBar has Full Disk Access. macOS has no question for it, but only programs
+/// that have it can open this file. Trying to never shows a prompt.
+pub fn reads_every_folder() -> bool {
+    std::fs::File::open(crate::store::home_dir().join("Library/Application Support/com.apple.TCC/TCC.db")).is_ok()
+}
+
+/// What can be allowed in System Settings, and what it is for.
+pub fn permissions() -> Vec<super::Permission> {
+    let disk = super::Permission {
+        name: "Full Disk Access",
+        help: "Lets File Search look in Desktop, Documents and Downloads. One switch for all folders. macOS may reopen ForgeBar after it",
+        given: reads_every_folder(),
+        ask: || drop(open("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")),
+    };
+    let apps = super::Permission {
+        name: "Accessibility",
+        help: "Lets ForgeBar paste into the app you use and move its windows",
+        given: super::arranging() == crate::arrange::Support::Full,
+        ask: super::allow_arranging,
+    };
+    vec![disk, apps]
 }
 
 pub const PASTE_HELP: &str = "Press ⌘V to paste. For automatic paste, allow ForgeBar under Privacy & Security > Accessibility.";
@@ -379,8 +417,15 @@ mod tests {
         for dir in ["Library", "Music/Music", "Pictures/Photos Library.photoslibrary"] {
             assert!(keep_out_of_index(&home.join(dir)), "{dir}");
         }
-        for dir in ["Documents", "Documents/Library", "Pictures", "Music"] {
+        for dir in ["Documents/Library", "Pictures", "Music", "Projects/Documents"] {
             assert!(!keep_out_of_index(&home.join(dir)), "{dir}");
+        }
+    }
+
+    #[test]
+    fn folders_macos_asks_about_wait_for_the_one_permission() {
+        for dir in ["Desktop", "Documents", "Downloads"] {
+            assert_eq!(keep_out_of_index(&crate::store::home_dir().join(dir)), !reads_every_folder(), "{dir}");
         }
     }
 }

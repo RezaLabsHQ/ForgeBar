@@ -24,7 +24,7 @@ cat > "$app/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>11.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>ForgeBar pastes text into the app you were using and runs power commands you choose.</string>
+<key>NSAppleEventsUsageDescription</key><string>ForgeBar pastes text into the app you were using, moves windows where you tell it to and runs power commands you choose.</string>
 </dict></plist>
 PLIST
 if [ -f dist/THIRD-PARTY-LICENSES.txt ]; then cp dist/LICENSE.txt dist/THIRD-PARTY-LICENSES.txt "$app/Resources/"; fi

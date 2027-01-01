@@ -99,6 +99,15 @@ pub fn keep_out_of_index(_: &Path) -> bool {
     false
 }
 
+/// No folder of the person's own needs a permission here.
+pub fn reads_every_folder() -> bool {
+    true
+}
+
+pub fn permissions() -> Vec<super::Permission> {
+    Vec::new()
+}
+
 pub const PASTE_HELP: &str = "Press Ctrl+V to paste.";
 
 /// Press Ctrl+V in the app that has focus now.

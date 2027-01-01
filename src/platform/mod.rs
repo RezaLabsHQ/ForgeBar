@@ -34,6 +34,17 @@ pub use keys::listen_for_keys;
 pub use arrange::{allow_arranging, arranging, window_mover};
 pub use imp::*;
 
+/// Something people can allow ForgeBar in the system's settings.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct Permission {
+    pub name: &'static str,
+    /// What it is for.
+    pub help: &'static str,
+    pub given: bool,
+    /// Opens the place where it can be allowed.
+    pub ask: fn(),
+}
+
 /// Ways to end or pause the session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Power {
