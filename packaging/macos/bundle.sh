@@ -28,5 +28,7 @@ cat > "$app/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 if [ -f dist/THIRD-PARTY-LICENSES.txt ]; then cp dist/LICENSE.txt dist/THIRD-PARTY-LICENSES.txt "$app/Resources/"; fi
-codesign --force --sign - dist/ForgeBar.app
+# The hardened runtime stops other programs from loading code into ForgeBar and borrowing
+# the access people gave it. The one exception lets it ask System Events for things.
+codesign --force --options runtime --entitlements packaging/macos/entitlements.plist --sign - dist/ForgeBar.app
 echo "dist/ForgeBar.app"
